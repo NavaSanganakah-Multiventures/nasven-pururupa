@@ -1,0 +1,135 @@
+{
+  "$schemaVersion": "1.0.0",
+  "product": "NASVEN Pururupa",
+  "engine": "cloud-firestore",
+  "rulesFile": "firestore.rules",
+  "indexesFile": "firestore.indexes.json",
+  "blueprintFile": "firebase-blueprint.json",
+  "storageRulesFile": "storage.rules",
+  "authBridge": {
+    "provider": "nasven-account-oidc",
+    "flow": "authorization-code-pkce-s256",
+    "serverSessionCookie": "oauth_session",
+    "directClientAccess": "denied-by-default-unless-firebase-auth-uid-matches",
+    "serverRoutes": [
+      "GET /api/db/status",
+      "GET /api/db/sync",
+      "POST /api/db/sync"
+    ]
+  },
+  "globalConstraints": {
+    "defaultDeny": true,
+    "allowBinaryInFirestore": false,
+    "idPattern": "^[a-zA-Z0-9_-]+$",
+    "idMinLength": 1,
+    "idMaxLength": 128,
+    "maxMediaBytes": 52428800,
+    "maxSubtitlesPerProject": 200,
+    "maxMediaItemsPerProject": 50,
+    "maxJobAttempts": 5
+  },
+  "collections": [
+    {
+      "path": "/users/{userId}",
+      "entity": "UserProfile",
+      "access": "owner-get-write-delete; list-denied",
+      "immutableFields": ["ownerId", "createdAt"],
+      "serverTimestampFields": ["consentUpdatedAt", "createdAt", "updatedAt"],
+      "requiredFields": [
+        "ownerId",
+        "displayName",
+        "locale",
+        "theme",
+        "marketingConsent",
+        "consentVersion",
+        "aiRightsConfirmed",
+        "consentUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    {
+      "path": "/users/{userId}/consentHistory/{eventId}",
+      "entity": "ConsentEvent",
+      "access": "owner-create-read; update-delete-denied (immutable audit log)",
+      "immutableFields": ["ownerId", "granted", "consentVersion", "source", "createdAt"],
+      "serverTimestampFields": ["createdAt"],
+      "requiredFields": ["ownerId", "granted", "consentVersion", "source", "createdAt"]
+    },
+    {
+      "path": "/users/{userId}/projects/{projectId}",
+      "entity": "Project",
+      "access": "owner-crud",
+      "immutableFields": ["ownerId", "createdAt"],
+      "serverTimestampFields": ["createdAt", "updatedAt"],
+      "requiredFields": [
+        "ownerId",
+        "title",
+        "description",
+        "aspectRatio",
+        "durationSec",
+        "status",
+        "isDemo",
+        "revision",
+        "activeMediaId",
+        "activeAudioId",
+        "subtitles",
+        "edit",
+        "audio",
+        "mediaItems",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    {
+      "path": "/users/{userId}/projects/{projectId}/media/{mediaId}",
+      "entity": "MediaAsset",
+      "access": "owner-crud; requires parent project document",
+      "immutableFields": ["ownerId", "projectId", "createdAt"],
+      "serverTimestampFields": ["createdAt"],
+      "requiredFields": [
+        "ownerId",
+        "projectId",
+        "name",
+        "kind",
+        "mimeType",
+        "sizeBytes",
+        "storagePath",
+        "durationSec",
+        "createdAt"
+      ]
+    },
+    {
+      "path": "/users/{userId}/jobs/{jobId}",
+      "entity": "ProcessingJob",
+      "access": "owner-create-read; strict state-machine updates; terminal-only delete",
+      "immutableFields": ["ownerId", "projectId", "idempotencyKey", "createdAt"],
+      "serverTimestampFields": ["createdAt", "updatedAt"],
+      "initialState": {
+        "status": "queued",
+        "progress": 0,
+        "attempts": 0
+      },
+      "requiredFields": [
+        "ownerId",
+        "projectId",
+        "kind",
+        "label",
+        "status",
+        "progress",
+        "idempotencyKey",
+        "provider",
+        "attempts",
+        "errorMessage",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  ],
+  "compositeIndexes": [
+    { "collectionGroup": "projects", "fields": ["status ASCENDING", "updatedAt DESCENDING"] },
+    { "collectionGroup": "jobs", "fields": ["projectId ASCENDING", "createdAt DESCENDING"] },
+    { "collectionGroup": "jobs", "fields": ["status ASCENDING", "updatedAt DESCENDING"] },
+    { "collectionGroup": "media", "fields": ["kind ASCENDING", "createdAt DESCENDING"] }
+  ]
+}

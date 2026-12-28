@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile and Consent Preferences",
+      "description": "User preferences isolated per authenticated UID, including explicit unchecked marketing email consent state.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "locale": { "type": "string", "enum": ["hi", "en"] },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "marketingConsent": { "type": "boolean" },
+        "consentVersion": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "aiRightsConfirmed": { "type": "boolean" },
+        "consentUpdatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "locale",
+        "theme",
+        "marketingConsent",
+        "consentVersion",
+        "aiRightsConfirmed",
+        "consentUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConsentEvent": {
+      "title": "Consent Audit Event",
+      "description": "Immutable record of marketing email consent grant or withdrawal.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "granted": { "type": "boolean" },
+        "consentVersion": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "source": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "granted", "consentVersion", "source", "createdAt"]
+    },
+    "Project": {
+      "title": "Media Project",
+      "description": "Creative project metadata, edit/audio settings, bounded subtitles array, and media metadata pointers (never raw binaries).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "aspectRatio": { "type": "string", "enum": ["16:9", "9:16", "1:1", "4:3"] },
+        "durationSec": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "archived"] },
+        "isDemo": { "type": "boolean" },
+        "revision": { "type": "integer" },
+        "activeMediaId": { "type": "string", "maxLength": 128 },
+        "activeAudioId": { "type": "string", "maxLength": 128 },
+        "subtitles": { "type": "array", "description": "Bounded list up to 200 subtitle cues" },
+        "edit": { "type": "object" },
+        "audio": { "type": "object" },
+        "mediaItems": { "type": "array", "description": "Bounded list up to 50 media metadata entries (no blobs/base64)" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "description",
+        "aspectRatio",
+        "durationSec",
+        "status",
+        "isDemo",
+        "revision",
+        "activeMediaId",
+        "activeAudioId",
+        "subtitles",
+        "edit",
+        "audio",
+        "mediaItems",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MediaAsset": {
+      "title": "Media Asset Metadata",
+      "description": "Metadata pointing to Firebase Storage path or local browser IndexedDB blob.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "kind": { "type": "string", "enum": ["image", "video", "audio", "subtitle"] },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "sizeBytes": { "type": "integer" },
+        "storagePath": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "durationSec": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "name", "kind", "mimeType", "sizeBytes", "storagePath", "durationSec", "createdAt"]
+    },
+    "ProcessingJob": {
+      "title": "Asynchronous Processing Job",
+      "description": "Idempotent job orchestration record with retry limits and explicit state transitions.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["export_image", "export_subtitles", "export_project", "ai_assist", "ai_tts", "ai_transcribe"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["queued", "running", "completed", "failed", "cancelled"] },
+        "progress": { "type": "integer" },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "attempts": { "type": "integer" },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "kind",
+        "label",
+        "status",
+        "progress",
+        "idempotencyKey",
+        "provider",
+        "attempts",
+        "errorMessage",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User preferences and marketing consent state (owner-only, no listing)"
+    },
+    "/users/{userId}/consentHistory/{eventId}": {
+      "schema": { "$ref": "#/entities/ConsentEvent" },
+      "description": "Immutable marketing consent audit log (create/read only)"
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "User media project metadata, edit/audio settings, and bounded subtitles"
+    },
+    "/users/{userId}/projects/{projectId}/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Project media asset metadata (no binary blobs)"
+    },
+    "/users/{userId}/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/ProcessingJob" },
+      "description": "Asynchronous media and AI processing jobs"
+    }
+  }
+}

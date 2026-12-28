@@ -1,0 +1,404 @@
+rules_version = '2';
+
+// NASVEN Pururupa — Hardened Deny-by-Default Firestore Security Rules (Production)
+// Large binary media files MUST be stored in local IndexedDB or Firebase Storage, never Firestore.
+// Enforces: UID isolation, verified email writes, strict schemas, ID validation,
+// server timestamps, immutable audit logs, bounded arrays, and action-based updates.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ------------------------------------------------------------------
+    // Global hardened helper primitives
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string && request.auth.uid.size() > 0;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedList(val, maxLen) {
+      return val is list && val.size() <= maxLen;
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (called on BOTH create and update)
+    // ------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isValidString(data.displayName, 1, 100)
+        && data.locale is string
+        && data.locale in ['hi', 'en']
+        && data.theme is string
+        && data.theme in ['light', 'dark']
+        && data.marketingConsent is bool
+        && isValidString(data.consentVersion, 1, 32)
+        && data.aiRightsConfirmed is bool
+        && data.consentUpdatedAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConsentEvent(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.granted is bool
+        && isValidString(data.consentVersion, 1, 32)
+        && isValidString(data.source, 1, 64)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEditMap(edit) {
+      return edit is map
+        && edit.keys().hasAll(['aspectRatio', 'zoom', 'panX', 'panY', 'brightness', 'contrast', 'saturation', 'trimStartSec', 'trimEndSec', 'outputWidth'])
+        && edit.keys().hasOnly(['aspectRatio', 'zoom', 'panX', 'panY', 'brightness', 'contrast', 'saturation', 'trimStartSec', 'trimEndSec', 'outputWidth'])
+        && edit.aspectRatio in ['16:9', '9:16', '1:1', '4:3']
+        && edit.zoom is number && edit.zoom >= 1 && edit.zoom <= 2.5
+        && edit.panX is number && edit.panX >= -50 && edit.panX <= 50
+        && edit.panY is number && edit.panY >= -50 && edit.panY <= 50
+        && edit.brightness is number && edit.brightness >= 50 && edit.brightness <= 150
+        && edit.contrast is number && edit.contrast >= 50 && edit.contrast <= 150
+        && edit.saturation is number && edit.saturation >= 0 && edit.saturation <= 200
+        && edit.trimStartSec is number && edit.trimStartSec >= 0 && edit.trimStartSec <= 7200
+        && edit.trimEndSec is number && edit.trimEndSec >= 0 && edit.trimEndSec <= 7200
+        && edit.outputWidth is int && edit.outputWidth >= 320 && edit.outputWidth <= 3840;
+    }
+
+    function isValidAudioMap(audio) {
+      return audio is map
+        && audio.keys().hasAll(['volume', 'muted', 'highPassCleanup', 'voiceBoost'])
+        && audio.keys().hasOnly(['volume', 'muted', 'highPassCleanup', 'voiceBoost'])
+        && audio.volume is number && audio.volume >= 0 && audio.volume <= 200
+        && audio.muted is bool
+        && audio.highPassCleanup is bool
+        && audio.voiceBoost is bool;
+    }
+
+    function isValidProject(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isValidString(data.title, 1, 120)
+        && isValidString(data.description, 0, 500)
+        && data.aspectRatio is string
+        && data.aspectRatio in ['16:9', '9:16', '1:1', '4:3']
+        && data.durationSec is number
+        && data.durationSec >= 0
+        && data.durationSec <= 7200
+        && data.status is string
+        && data.status in ['draft', 'archived']
+        && data.isDemo is bool
+        && data.revision is int
+        && data.revision >= 1
+        && data.revision <= 1000000
+        && isValidString(data.activeMediaId, 0, 128)
+        && isValidString(data.activeAudioId, 0, 128)
+        && isBoundedList(data.subtitles, 200)
+        && (data.subtitles.size() == 0 || data.subtitles[0] is map)
+        && isValidEditMap(data.edit)
+        && isValidAudioMap(data.audio)
+        && isBoundedList(data.mediaItems, 50)
+        && (data.mediaItems.size() == 0 || data.mediaItems[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaAsset(data, userId, projectId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.projectId is string
+        && data.projectId == projectId
+        && isValidId(data.projectId)
+        && isValidString(data.name, 1, 180)
+        && data.kind is string
+        && data.kind in ['image', 'video', 'audio', 'subtitle']
+        && isValidString(data.mimeType, 3, 100)
+        && data.sizeBytes is int
+        && data.sizeBytes > 0
+        && data.sizeBytes <= 52428800
+        && isValidString(data.storagePath, 1, 512)
+        && data.storagePath.matches('^users/' + userId + '/.*')
+        && data.durationSec is number
+        && data.durationSec >= 0
+        && data.durationSec <= 7200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProcessingJob(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isValidString(data.projectId, 1, 128)
+        && data.kind is string
+        && data.kind in ['export_image', 'export_subtitles', 'export_project', 'ai_assist', 'ai_tts', 'ai_transcribe']
+        && isValidString(data.label, 1, 160)
+        && data.status is string
+        && data.status in ['queued', 'running', 'completed', 'failed', 'cancelled']
+        && data.progress is int
+        && data.progress >= 0
+        && data.progress <= 100
+        && isValidString(data.idempotencyKey, 8, 128)
+        && isValidString(data.provider, 1, 64)
+        && data.attempts is int
+        && data.attempts >= 0
+        && data.attempts <= 5
+        && isValidString(data.errorMessage, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Default-Deny Safety Net
+    // ------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // User profile & consent preferences (PII isolated, never listable)
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && incoming().keys().hasAll([
+          'ownerId', 'displayName', 'locale', 'theme',
+          'marketingConsent', 'consentVersion', 'aiRightsConfirmed',
+          'consentUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'displayName', 'locale', 'theme',
+          'marketingConsent', 'consentVersion', 'aiRightsConfirmed',
+          'consentUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().consentUpdatedAt == request.time;
+
+      allow update: if isValidUserProfile(incoming(), userId)
+        && isValidId(userId)
+        && isVerifiedOwner(userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update display name / locale / theme / AI rights confirmation
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'locale', 'theme', 'aiRightsConfirmed', 'updatedAt'])
+          ||
+          // Action: Update marketing consent preference (must refresh consentUpdatedAt)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['marketingConsent', 'consentVersion', 'consentUpdatedAt', 'updatedAt'])
+            && incoming().consentUpdatedAt == request.time
+          )
+        );
+
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      // Immutable audit log for marketing consent opt-in / withdrawal
+      match /consentHistory/{eventId} {
+        allow get: if isValidId(userId) && isValidId(eventId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(eventId)
+          && isVerifiedOwner(userId)
+          && incoming().keys().hasAll(['ownerId', 'granted', 'consentVersion', 'source', 'createdAt'])
+          && incoming().keys().hasOnly(['ownerId', 'granted', 'consentVersion', 'source', 'createdAt'])
+          && isValidConsentEvent(incoming(), userId)
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+
+      // User media projects (metadata + bounded subtitles + edit/audio settings)
+      match /projects/{projectId} {
+        allow get: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(projectId)
+          && isVerifiedOwner(userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'title', 'description', 'aspectRatio', 'durationSec',
+            'status', 'isDemo', 'revision', 'activeMediaId', 'activeAudioId',
+            'subtitles', 'edit', 'audio', 'mediaItems', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'title', 'description', 'aspectRatio', 'durationSec',
+            'status', 'isDemo', 'revision', 'activeMediaId', 'activeAudioId',
+            'subtitles', 'edit', 'audio', 'mediaItems', 'createdAt', 'updatedAt'
+          ])
+          && isValidProject(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidProject(incoming(), userId)
+          && isValidId(userId)
+          && isValidId(projectId)
+          && isVerifiedOwner(userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Save studio edits, subtitles, media metadata, or details
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'aspectRatio', 'durationSec', 'status',
+              'isDemo', 'revision', 'activeMediaId', 'activeAudioId',
+              'subtitles', 'edit', 'audio', 'mediaItems', 'updatedAt'
+            ])
+            ||
+            // Action: Archive or restore project
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+
+        allow delete: if isValidId(userId) && isValidId(projectId) && isVerifiedOwner(userId);
+
+        // Media metadata subcollection (Master Gate validates parent project exists)
+        match /media/{mediaId} {
+          allow get: if isValidId(userId) && isValidId(projectId) && isValidId(mediaId) && isOwner(userId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+          allow create: if isValidId(userId)
+            && isValidId(projectId)
+            && isValidId(mediaId)
+            && isVerifiedOwner(userId)
+            && incoming().keys().hasAll([
+              'ownerId', 'projectId', 'name', 'kind', 'mimeType',
+              'sizeBytes', 'storagePath', 'durationSec', 'createdAt'
+            ])
+            && incoming().keys().hasOnly([
+              'ownerId', 'projectId', 'name', 'kind', 'mimeType',
+              'sizeBytes', 'storagePath', 'durationSec', 'createdAt'
+            ])
+            && isValidMediaAsset(incoming(), userId, projectId)
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId));
+
+          allow update: if isValidMediaAsset(incoming(), userId, projectId)
+            && isValidId(userId)
+            && isValidId(projectId)
+            && isValidId(mediaId)
+            && isVerifiedOwner(userId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().projectId == existing().projectId
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'durationSec'])
+            && exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId));
+
+          allow delete: if isValidId(userId) && isValidId(projectId) && isValidId(mediaId) && isVerifiedOwner(userId);
+        }
+      }
+
+      // Asynchronous processing jobs (strict initial state & terminal state locking)
+      match /jobs/{jobId} {
+        allow get: if isValidId(userId) && isValidId(jobId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(jobId)
+          && isVerifiedOwner(userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'projectId', 'kind', 'label', 'status', 'progress',
+            'idempotencyKey', 'provider', 'attempts', 'errorMessage',
+            'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'projectId', 'kind', 'label', 'status', 'progress',
+            'idempotencyKey', 'provider', 'attempts', 'errorMessage',
+            'createdAt', 'updatedAt'
+          ])
+          && isValidProcessingJob(incoming(), userId)
+          && incoming().status == 'queued'
+          && incoming().progress == 0
+          && incoming().attempts == 0
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidProcessingJob(incoming(), userId)
+          && isValidId(userId)
+          && isValidId(jobId)
+          && isVerifiedOwner(userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().projectId == existing().projectId
+          && incoming().idempotencyKey == existing().idempotencyKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && !(existing().status in ['completed', 'cancelled'])
+          && (
+            // Action: Start running
+            (
+              existing().status == 'queued'
+              && incoming().status == 'running'
+              && incoming().attempts == existing().attempts + 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'attempts', 'updatedAt'])
+            )
+            ||
+            // Action: Complete or fail a running job
+            (
+              existing().status == 'running'
+              && incoming().status in ['completed', 'failed']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'errorMessage', 'updatedAt'])
+            )
+            ||
+            // Action: Cancel queued or running job
+            (
+              existing().status in ['queued', 'running']
+              && incoming().status == 'cancelled'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+            ||
+            // Action: Retry failed job within attempt cap
+            (
+              existing().status == 'failed'
+              && existing().attempts < 5
+              && incoming().status == 'queued'
+              && incoming().progress == 0
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'errorMessage', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(userId)
+          && isValidId(jobId)
+          && isVerifiedOwner(userId)
+          && existing().status in ['completed', 'failed', 'cancelled'];
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+# NASVEN Pururupa — Firebase App Hosting Configuration (Next.js SSR & API Routes)
+# IMPORTANT:
+# - Never put actual secret values in this file. Reference Secret Manager secret names only.
+# - Never hardcode Firebase project IDs here; bind the target project in Firebase Console / CLI
+#   (existing official project: nasven-pururupa, or any self-hosted project).
+# - Deploying App Hosting requires Firebase Blaze billing and explicit Director approval.
+
+runConfig:
+  minInstances: 0
+  maxInstances: 4
+  concurrency: 40
+  cpu: 1
+  memoryMiB: 512
+
+env:
+  - variable: PURURUPA_EDITION_MODE
+    value: local
+    availability:
+      - BUILD
+      - RUNTIME
+
+  - variable: PURURUPA_MAX_UPLOAD_MB
+    value: "50"
+    availability:
+      - RUNTIME
+
+  - variable: PURURUPA_ENABLE_PAID_AI_MODELS
+    value: "false"
+    availability:
+      - RUNTIME
+
+  # Secret Manager references (bind real values only after Director approval)
+  - variable: GEMINI_API_KEY
+    secret: GEMINI_API_KEY
+    availability:
+      - RUNTIME
+
+  - variable: NASVEN_OIDC_CLIENT_SECRET
+    secret: NASVEN_OIDC_CLIENT_SECRET
+    availability:
+      - RUNTIME

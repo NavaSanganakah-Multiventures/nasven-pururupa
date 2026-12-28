@@ -1,0 +1,111 @@
+{
+  "_note": "केवल स्थानीय Firebase Emulator और स्कीमा संदर्भ के लिए। इसमें कोई वास्तविक PII या सीक्रेट नहीं है।",
+  "users": {
+    "example_nasven_user": {
+      "ownerId": "example_nasven_user",
+      "displayName": "डेमो निर्माता",
+      "locale": "hi",
+      "theme": "light",
+      "marketingConsent": false,
+      "consentVersion": "2026-12-v1",
+      "aiRightsConfirmed": false,
+      "consentUpdatedAt": "SERVER_TIMESTAMP",
+      "createdAt": "SERVER_TIMESTAMP",
+      "updatedAt": "SERVER_TIMESTAMP",
+      "consentHistory": {
+        "evt_initial_default": {
+          "ownerId": "example_nasven_user",
+          "granted": false,
+          "consentVersion": "2026-12-v1",
+          "source": "emulator_seed",
+          "createdAt": "SERVER_TIMESTAMP"
+        }
+      },
+      "projects": {
+        "proj_sample_01": {
+          "ownerId": "example_nasven_user",
+          "title": "हिमालयी प्रातः डॉक्यूमेंट्री",
+          "description": "स्कीमा सत्यापन के लिए सैंपल प्रोजेक्ट मेटाडेटा।",
+          "aspectRatio": "16:9",
+          "durationSec": 12,
+          "status": "draft",
+          "isDemo": true,
+          "revision": 1,
+          "activeMediaId": "media_01",
+          "activeAudioId": "",
+          "subtitles": [
+            {
+              "id": "cue_01",
+              "startSec": 0,
+              "endSec": 4,
+              "text": "सुबह की पहली किरण के साथ नई शुरुआत।"
+            }
+          ],
+          "edit": {
+            "aspectRatio": "16:9",
+            "zoom": 1,
+            "panX": 0,
+            "panY": 0,
+            "brightness": 100,
+            "contrast": 100,
+            "saturation": 100,
+            "trimStartSec": 0,
+            "trimEndSec": 12,
+            "outputWidth": 1280
+          },
+          "audio": {
+            "volume": 100,
+            "muted": false,
+            "highPassCleanup": false,
+            "voiceBoost": false
+          },
+          "mediaItems": [
+            {
+              "id": "media_01",
+              "name": "himalayan-dawn.jpg",
+              "kind": "image",
+              "mimeType": "image/jpeg",
+              "sizeBytes": 245760,
+              "url": "/assets/himalayan-dawn.jpg",
+              "localBlobKey": "",
+              "storagePath": "users/example_nasven_user/projects/proj_sample_01/himalayan-dawn.jpg",
+              "durationSec": 12,
+              "source": "bundled_sample"
+            }
+          ],
+          "createdAt": "SERVER_TIMESTAMP",
+          "updatedAt": "SERVER_TIMESTAMP",
+          "media": {
+            "media_01": {
+              "ownerId": "example_nasven_user",
+              "projectId": "proj_sample_01",
+              "name": "himalayan-dawn.jpg",
+              "kind": "image",
+              "mimeType": "image/jpeg",
+              "sizeBytes": 245760,
+              "storagePath": "users/example_nasven_user/projects/proj_sample_01/himalayan-dawn.jpg",
+              "durationSec": 12,
+              "createdAt": "SERVER_TIMESTAMP"
+            }
+          }
+        }
+      },
+      "jobs": {
+        "job_sample_01": {
+          "ownerId": "example_nasven_user",
+          "projectId": "proj_sample_01",
+          "kind": "export_subtitles",
+          "label": "SRT सबटाइटल निर्यात",
+          "status": "queued",
+          "progress": 0,
+          "idempotencyKey": "idem_seed_srt_001",
+          "provider": "browser",
+          "attempts": 0,
+          "errorMessage": "",
+          "createdAt": "SERVER_TIMESTAMP",
+          "updatedAt": "SERVER_TIMESTAMP"
+        }
+      }
+    }
+  }
+}

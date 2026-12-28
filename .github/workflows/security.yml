@@ -1,0 +1,46 @@
+name: Security — सुरक्षा एवं सीक्रेट जाँच
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * 1" # हर सोमवार 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security-checks:
+    name: सीक्रेट पैटर्न, नियम व निर्भरता ऑडिट
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: रिपॉज़िटरी चेकआउट करें
+        uses: actions/checkout@v4
+
+      - name: संभावित हार्ड-कोडेड सीक्रेट या निजी कुंजी की जाँच
+        run: |
+          if git grep -nE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|AIza[0-9A-Za-z_-]{35}' -- . ':!firebase-applet-config.json' ':!.github/workflows/security.yml'; then
+            echo "::error::रिपॉज़िटरी में संभावित सीक्रेट/निजी कुंजी मिली है!"
+            exit 1
+          fi
+          echo "कोई अनपेक्षित निजी कुंजी नहीं मिली।"
+
+      - name: अनधिकृत .env या सेवा खाता फ़ाइलों की जाँच
+        run: |
+          BAD_FILES=$(git ls-files | grep -E '(^\.env($|\.)|service-account.*\.json$|-adminsdk-.*\.json$)' | grep -v '^\.env\.example$' || true)
+          if [ -n "$BAD_FILES" ]; then
+            echo "::error::गोपनीय फ़ाइलें Git में ट्रैक हो रही हैं: $BAD_FILES"
+            exit 1
+          fi
+          echo "कोई गोपनीय फ़ाइल Git में ट्रैक नहीं है।"
+
+      - name: Node.js 22 सेटअप करें
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: प्रोडक्शन निर्भरता ऑडिट (High/Critical)
+        run: npm audit --omit=dev --audit-level=high || echo "::warning::npm audit में समीक्षा योग्य अलर्ट मिले हैं।"

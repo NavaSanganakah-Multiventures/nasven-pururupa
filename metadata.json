@@ -1,0 +1,10 @@
+{
+  "name": "Remix NASVEN Pururupa",
+  "description": "सरल, आधुनिक AI मीडिया निर्माण एवं संपादन वेब ऐप (नस्वेन पुरुरूपा) — Phase 1",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

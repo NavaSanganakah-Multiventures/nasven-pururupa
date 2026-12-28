@@ -1,0 +1,428 @@
+'use client';
+
+import { useState } from 'react';
+import Image from 'next/image';
+import {
+  ArrowRight,
+  FileAudio,
+  Film,
+  FolderOpen,
+  LayoutGrid,
+  Plus,
+  Search,
+  Subtitles,
+  Trash2,
+} from 'lucide-react';
+import { AI_CAPABILITIES } from '@/lib/ai-providers';
+import { t } from '@/lib/i18n';
+import type { AspectRatio, Locale, Project } from '@/lib/types';
+import { formatTimecode } from '@/lib/subtitles';
+import { PWAInstallButton } from './PWAInstallButton';
+
+interface DashboardViewProps {
+  projects: Project[];
+  activeProjectId: string;
+  locale: Locale;
+  onOpenProject: (projectId: string) => void;
+  onDeleteProject: (projectId: string) => void;
+  onNewProject: (presetRatio?: AspectRatio, presetTitle?: string) => void;
+  onLoadDemoProjects: () => void;
+  onGoToAI: () => void;
+  onGoToDocs: () => void;
+}
+
+const TEMPLATES: Array<{ ratio: AspectRatio; hi: string; en: string; descHi: string; descEn: string }> = [
+  {
+    ratio: '16:9',
+    hi: 'डॉक्यूमेंट्री व यूट्यूब',
+    en: 'Documentary & Video',
+    descHi: 'वाइडस्क्रीन 1280px फ़ॉर्मेट',
+    descEn: 'Widescreen 1280px frame',
+  },
+  {
+    ratio: '9:16',
+    hi: 'शॉर्ट रील व मोबाइल',
+    en: 'Vertical Short Reel',
+    descHi: 'पोर्ट्रेट 1080px स्टोरी',
+    descEn: 'Portrait 1080px story',
+  },
+  {
+    ratio: '1:1',
+    hi: 'सोशल वर्ग पोस्ट',
+    en: 'Square Social Post',
+    descHi: 'संतुलित 1080×1080 फ़्रेम',
+    descEn: 'Balanced 1080×1080 frame',
+  },
+  {
+    ratio: '4:3',
+    hi: 'प्रस्तुति व कक्षा स्लाइड',
+    en: 'Presentation Slide',
+    descHi: 'स्पष्ट शैक्षिक अनुपात',
+    descEn: 'Clear educational ratio',
+  },
+];
+
+export function DashboardView({
+  projects,
+  activeProjectId,
+  locale,
+  onOpenProject,
+  onDeleteProject,
+  onNewProject,
+  onLoadDemoProjects,
+  onGoToAI,
+  onGoToDocs,
+}: DashboardViewProps) {
+  const [query, setQuery] = useState('');
+
+  const filtered = query.trim()
+    ? projects.filter((p) => {
+        const q = query.trim().toLowerCase();
+        return (
+          p.title.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q) ||
+          p.aspectRatio.includes(q)
+        );
+      })
+    : projects;
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-8 space-y-12">
+      {/* Hero section */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch border-b border-slate-200 dark:border-slate-800 pb-10">
+        <div className="lg:col-span-7 flex flex-col justify-between gap-6">
+          <div className="space-y-4">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              {t(locale, 'heroKicker')}
+            </p>
+            <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-50 leading-tight max-w-xl">
+              {t(locale, 'heroTitle')}
+            </h1>
+            <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
+              {t(locale, 'heroSubtitle')}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => onOpenProject(activeProjectId || projects[0]?.id || '')}
+              disabled={projects.length === 0}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-5 py-2.5 text-sm font-medium text-white dark:text-slate-950 hover:bg-[#162c49] dark:hover:bg-sky-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              {t(locale, 'openStudio')}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNewProject()}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {t(locale, 'createProject')}
+            </button>
+            <PWAInstallButton />
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 relative overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-900 min-h-[220px]">
+          <Image
+            src="/assets/himalayan-dawn.jpg"
+            alt={locale === 'hi' ? 'हिमालयी सूर्योदय का डेमो सैंपल दृश्य' : 'Himalayan sunrise demo sample scene'}
+            fill
+            sizes="(max-width: 1024px) 100vw, 42vw"
+            className="object-cover"
+            referrerPolicy="no-referrer"
+            priority
+          />
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent p-5 text-white">
+            <p className="text-sm font-medium">
+              {locale === 'hi' ? 'IndexedDB स्थानीय मीडिया भंडारण सक्रिय' : 'IndexedDB local media persistence active'}
+            </p>
+            <p className="mt-1 text-xs text-slate-200">
+              {locale === 'hi'
+                ? 'आपकी अपलोड की गई फ़ाइलें रीलोड के बाद भी सुरक्षित रहती हैं'
+                : 'Uploaded files persist across browser reloads without cloud lock-in'}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Templates & Quick Tools */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-8 space-y-4">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            {t(locale, 'templatesTitle')}
+          </h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.ratio}
+                type="button"
+                onClick={() => onNewProject(tpl.ratio, locale === 'hi' ? tpl.hi : tpl.en)}
+                className="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-left hover:border-[#1e3a5f] dark:hover:border-sky-400 transition-colors"
+              >
+                <span className="font-mono text-xs font-medium text-[#1e3a5f] dark:text-sky-400">
+                  {tpl.ratio}
+                </span>
+                <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                  {locale === 'hi' ? tpl.hi : tpl.en}
+                </span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {locale === 'hi' ? tpl.descHi : tpl.descEn}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="lg:col-span-4 space-y-4">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            {t(locale, 'quickToolsTitle')}
+          </h2>
+          <div className="grid grid-cols-1 gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenProject(activeProjectId || projects[0]?.id || '')}
+              disabled={projects.length === 0}
+              className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-left text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+            >
+              <Film className="h-4 w-4 text-[#1e3a5f] dark:text-sky-400 shrink-0" aria-hidden="true" />
+              <span>{locale === 'hi' ? 'क्रॉप, फ़िल्टर व PNG निर्यात' : 'Crop, Filters & PNG Export'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onGoToAI}
+              className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-left text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <FileAudio className="h-4 w-4 text-[#1e3a5f] dark:text-sky-400 shrink-0" aria-hidden="true" />
+              <span>{locale === 'hi' ? 'वॉइसओवर (TTS) व ट्रांसक्रिप्शन' : 'Voiceover (TTS) & Transcribe'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenProject(activeProjectId || projects[0]?.id || '')}
+              disabled={projects.length === 0}
+              className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-left text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+            >
+              <Subtitles className="h-4 w-4 text-[#1e3a5f] dark:text-sky-400 shrink-0" aria-hidden="true" />
+              <span>{locale === 'hi' ? 'SRT / VTT सबटाइटल एडिटर' : 'SRT / VTT Subtitle Editor'}</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Projects library with search */}
+      <section className="space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+              {t(locale, 'yourProjects')}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 tabular-nums">
+              {locale === 'hi'
+                ? `कुल ${projects.length} प्रोजेक्ट · ब्राउज़र-लोकल + IndexedDB एडाप्टर`
+                : `${projects.length} projects · Local browser + IndexedDB adapter`}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label={t(locale, 'searchPlaceholder')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t(locale, 'searchPlaceholder')}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-[#1e3a5f] dark:focus:border-sky-400 focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        {projects.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-12 text-center">
+            <FolderOpen className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
+            <p className="mt-3 text-sm font-medium text-slate-900 dark:text-slate-100">
+              {t(locale, 'emptyProjectsTitle')}
+            </p>
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+              {t(locale, 'emptyProjectsHint')}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => onNewProject()}
+                className="rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-4 py-2 text-sm font-medium text-white dark:text-slate-950 hover:bg-[#162c49] transition-colors"
+              >
+                {t(locale, 'createProject')}
+              </button>
+              <button
+                type="button"
+                onClick={onLoadDemoProjects}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                {t(locale, 'loadDemoProjects')}
+              </button>
+            </div>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-6 py-10 text-center text-sm text-slate-600 dark:text-slate-400">
+            {locale === 'hi'
+              ? `"${query}" से मेल खाने वाला कोई प्रोजेक्ट नहीं मिला।`
+              : `No projects matched "${query}".`}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filtered.map((project) => {
+              const cover =
+                project.media.find((m) => m.id === project.activeMediaId && m.kind === 'image') ??
+                project.media.find((m) => m.kind === 'image');
+              const isCurrent = project.id === activeProjectId;
+              return (
+                <article
+                  key={project.id}
+                  className={`flex flex-col rounded-xl border bg-white dark:bg-slate-900 overflow-hidden transition-colors ${
+                    isCurrent
+                      ? 'border-[#1e3a5f] dark:border-sky-400'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                >
+                  <div className="relative aspect-video w-full bg-slate-900 overflow-hidden">
+                    {cover && cover.url ? (
+                      <Image
+                        src={cover.url}
+                        alt={project.title}
+                        fill
+                        sizes="(max-width: 768px) 100vw, 33vw"
+                        className="object-cover"
+                        referrerPolicy="no-referrer"
+                        unoptimized={cover.url.startsWith('blob:')}
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
+                        {locale === 'hi' ? 'कोई इमेज प्रीव्यू नहीं' : 'No image preview'}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-1 flex-col justify-between p-5 gap-4">
+                    <div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {project.isDemo ? `${t(locale, 'demoLabel')} · ` : ''}
+                        {project.aspectRatio} · {project.media.length}{' '}
+                        {locale === 'hi' ? 'मीडिया' : 'media'} ·{' '}
+                        {formatTimecode(project.edit.trimEndSec - project.edit.trimStartSec)}
+                      </p>
+                      <h3 className="mt-1.5 text-base font-semibold text-slate-900 dark:text-slate-100">
+                        {project.title}
+                      </h3>
+                      <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {project.description || (locale === 'hi' ? 'स्थानीय मीडिया प्रोजेक्ट' : 'Local media project')}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => onOpenProject(project.id)}
+                        className="text-sm font-medium text-[#1e3a5f] dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                      >
+                        {locale === 'hi' ? 'स्टूडियो में खोलें' : 'Open in Studio'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteProject(project.id)}
+                        aria-label={`${project.title} ${locale === 'hi' ? 'प्रोजेक्ट हटाएँ' : 'delete project'}`}
+                        className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-400 transition-colors"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Honest Capability Matrix */}
+      <section className="space-y-5 border-t border-slate-200 dark:border-slate-800 pt-10">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+              {locale === 'hi' ? 'AI सुविधाओं की वास्तविक स्थिति' : 'Verified AI Capability Status'}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              {locale === 'hi'
+                ? 'जो सेवा तैयार है वही सक्रिय दिखाई जाती है; सशुल्क सेवाएँ डायरेक्टर अनुमोदन के बिना बंद रखी गई हैं।'
+                : 'Only real server-backed adapters are marked live; paid-tier models stay gated pending Director approval.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-4 text-sm">
+            <button
+              type="button"
+              onClick={onGoToAI}
+              className="font-medium text-[#1e3a5f] dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+            >
+              {locale === 'hi' ? 'AI टूल्स खोलें' : 'Open AI Tools'}
+            </button>
+            <button
+              type="button"
+              onClick={onGoToDocs}
+              className="font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:underline whitespace-nowrap shrink-0"
+            >
+              {locale === 'hi' ? 'लागत व नियम देखें' : 'Costs & Rules'}
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 text-xs font-medium text-slate-600 dark:text-slate-400">
+                <th className="py-3 px-4">{locale === 'hi' ? 'सुविधा' : 'Capability'}</th>
+                <th className="py-3 px-4">{locale === 'hi' ? 'मॉडल' : 'Model'}</th>
+                <th className="py-3 px-4">{locale === 'hi' ? 'स्थिति' : 'Status'}</th>
+                <th className="py-3 px-4">{locale === 'hi' ? 'सुरक्षा व लागत टिप्पणी' : 'Safety & Cost Note'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {AI_CAPABILITIES.map((cap) => (
+                <tr key={cap.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors">
+                  <td className="py-3.5 px-4 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                    {cap.title}
+                  </td>
+                  <td className="py-3.5 px-4 font-mono text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                    {cap.modelId}
+                  </td>
+                  <td className="py-3.5 px-4 whitespace-nowrap">
+                    <span
+                      className={
+                        cap.status === 'live'
+                          ? 'text-xs font-medium text-emerald-700 dark:text-emerald-400'
+                          : 'text-xs font-medium text-amber-800 dark:text-amber-400'
+                      }
+                    >
+                      {cap.status === 'live'
+                        ? locale === 'hi' ? 'उपलब्ध (सर्वर रूट तैयार)' : 'Available (server route)'
+                        : locale === 'hi' ? 'अनुमोदन आवश्यक (Phase 2)' : 'Approval required (Phase 2)'}
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-400 max-w-md">
+                    {cap.costNote}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

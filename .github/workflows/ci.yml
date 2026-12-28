@@ -1,0 +1,108 @@
+name: CI — जाँच एवं बिल्ड
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches-ignore: []
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app-verify:
+    name: Typecheck, Lint, Test & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: रिपॉज़िटरी चेकआउट करें
+        uses: actions/checkout@v4
+
+      - name: Node.js 22 सेटअप करें
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: निर्भरताएँ इंस्टॉल करें
+        run: npm ci
+
+      - name: Next.js रूट प्रकार जेनरेट करें और TypeScript जाँचें
+        run: |
+          npx next typegen
+          npm run typecheck
+
+      - name: ESLint और Firestore Rules सुरक्षा जाँच
+        run: npm run lint
+
+      - name: यूनिट टेस्ट और स्कीमा सिंक जाँच
+        run: npm test
+
+      - name: Next.js प्रोडक्शन बिल्ड सत्यापित करें
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          PURURUPA_EDITION_MODE: "local"
+          PURURUPA_ENABLE_PAID_AI_MODELS: "false"
+        run: npm run build
+
+  database-and-config-check:
+    name: Firestore Structure & Config JSON Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: रिपॉज़िटरी चेकआउट करें
+        uses: actions/checkout@v4
+
+      - name: Node.js 22 सेटअप करें
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: सभी Firebase व डेटाबेस संरचना JSON फ़ाइलों की जाँच
+        run: |
+          node -e '
+            const fs = require("fs");
+            const files = [
+              "firebase.json",
+              "firebase-blueprint.json",
+              "firestore.indexes.json",
+              "database/firestore.structure.json",
+              "database/firestore.seed.example.json"
+            ];
+            for (const f of files) {
+              JSON.parse(fs.readFileSync(f, "utf8"));
+              console.log("VALID JSON:", f);
+            }
+          '
+
+      - name: Firestore व Storage नियमों में deny-by-default की पुष्टि
+        run: |
+          grep -q "allow read, write: if false;" firestore.rules
+          grep -q "allow read, write: if false;" storage.rules
+          echo "Deny-by-default confirmed in firestore.rules and storage.rules"
+
+  functions-verify:
+    name: Cloud Functions TypeScript Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - name: रिपॉज़िटरी चेकआउट करें
+        uses: actions/checkout@v4
+
+      - name: Node.js 20 सेटअप करें
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Functions निर्भरताएँ इंस्टॉल व बिल्ड करें
+        run: |
+          npm install --no-audit --no-fund
+          npm run build

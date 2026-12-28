@@ -1,0 +1,325 @@
+import type {
+  AspectRatio,
+  ConsentEvent,
+  Locale,
+  MediaAsset,
+  ProcessingJob,
+  Project,
+  SubtitleCue,
+  ThemeMode,
+  UserPreferences,
+} from './types';
+
+// Constants synchronized verbatim with firebase-blueprint.json and firestore.rules
+export const BP_LIMITS = {
+  ID_PATTERN: /^[a-zA-Z0-9_-]+$/,
+  ID_MIN: 1,
+  ID_MAX: 128,
+  DISPLAY_NAME_MIN: 1,
+  DISPLAY_NAME_MAX: 100,
+  CONSENT_VERSION_MIN: 1,
+  CONSENT_VERSION_MAX: 32,
+  CONSENT_SOURCE_MIN: 1,
+  CONSENT_SOURCE_MAX: 64,
+  PROJECT_TITLE_MIN: 1,
+  PROJECT_TITLE_MAX: 120,
+  PROJECT_DESC_MAX: 500,
+  MAX_DURATION_SEC: 7200,
+  MAX_SUBTITLES: 200,
+  SUBTITLE_TEXT_MAX: 400,
+  MEDIA_NAME_MIN: 1,
+  MEDIA_NAME_MAX: 180,
+  MIME_TYPE_MIN: 3,
+  MIME_TYPE_MAX: 100,
+  MAX_MEDIA_BYTES: 52428800,
+  STORAGE_PATH_MAX: 512,
+  JOB_LABEL_MAX: 160,
+  JOB_IDEM_MIN: 8,
+  JOB_IDEM_MAX: 128,
+  JOB_PROVIDER_MAX: 64,
+  JOB_ERROR_MAX: 500,
+  JOB_MAX_ATTEMPTS: 5,
+} as const;
+
+export const ALLOWED_ASPECT_RATIOS: readonly AspectRatio[] = ['16:9', '9:16', '1:1', '4:3'];
+export const ALLOWED_LOCALES: readonly Locale[] = ['hi', 'en'];
+export const ALLOWED_THEMES: readonly ThemeMode[] = ['light', 'dark'];
+export const ALLOWED_PROJECT_STATUSES = ['draft', 'archived'] as const;
+export const ALLOWED_MEDIA_KINDS = ['image', 'video', 'audio', 'subtitle'] as const;
+export const ALLOWED_JOB_KINDS = [
+  'export_image',
+  'export_subtitles',
+  'export_project',
+  'ai_assist',
+  'ai_tts',
+  'ai_transcribe',
+] as const;
+export const ALLOWED_JOB_STATUSES = ['queued', 'running', 'completed', 'failed', 'cancelled'] as const;
+
+export function isValidFirestoreId(id: string): boolean {
+  return (
+    typeof id === 'string' &&
+    id.length >= BP_LIMITS.ID_MIN &&
+    id.length <= BP_LIMITS.ID_MAX &&
+    BP_LIMITS.ID_PATTERN.test(id)
+  );
+}
+
+/**
+ * Produces a deterministic, Firestore-safe document ID matching ^[a-zA-Z0-9_-]+$.
+ */
+export function toSafeFirestoreId(raw: string, fallbackPrefix = 'item'): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, BP_LIMITS.ID_MAX);
+  if (cleaned.length >= BP_LIMITS.ID_MIN && BP_LIMITS.ID_PATTERN.test(cleaned)) {
+    return cleaned;
+  }
+  return `${fallbackPrefix}_${Date.now()}`;
+}
+
+function clampString(val: string | undefined | null, maxLen: number, fallback = ''): string {
+  const base = typeof val === 'string' ? val.trim() : fallback;
+  return base.slice(0, maxLen);
+}
+
+function clampNumber(val: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, val));
+}
+
+export interface SanitizedUserProfileData {
+  ownerId: string;
+  displayName: string;
+  locale: Locale;
+  theme: ThemeMode;
+  marketingConsent: boolean;
+  consentVersion: string;
+  aiRightsConfirmed: boolean;
+}
+
+export function sanitizeUserProfilePayload(
+  uid: string,
+  prefs: UserPreferences
+): SanitizedUserProfileData {
+  const displayName =
+    clampString(prefs.displayName, BP_LIMITS.DISPLAY_NAME_MAX) || 'पुरुरूपा उपयोगकर्ता';
+  const locale: Locale = ALLOWED_LOCALES.includes(prefs.locale) ? prefs.locale : 'hi';
+  const theme: ThemeMode = ALLOWED_THEMES.includes(prefs.theme) ? prefs.theme : 'light';
+  const consentVersion =
+    clampString(prefs.consentVersion, BP_LIMITS.CONSENT_VERSION_MAX) || '2026-12-v1';
+
+  return {
+    ownerId: uid,
+    displayName,
+    locale,
+    theme,
+    marketingConsent: Boolean(prefs.marketingConsent),
+    consentVersion,
+    aiRightsConfirmed: Boolean(prefs.aiRightsConfirmed),
+  };
+}
+
+export interface SanitizedConsentEventData {
+  ownerId: string;
+  granted: boolean;
+  consentVersion: string;
+  source: string;
+}
+
+export function sanitizeConsentEventPayload(
+  uid: string,
+  event: Pick<ConsentEvent, 'granted' | 'consentVersion' | 'source'>
+): SanitizedConsentEventData {
+  return {
+    ownerId: uid,
+    granted: Boolean(event.granted),
+    consentVersion:
+      clampString(event.consentVersion, BP_LIMITS.CONSENT_VERSION_MAX) || '2026-12-v1',
+    source: clampString(event.source, BP_LIMITS.CONSENT_SOURCE_MAX) || 'account_preferences',
+  };
+}
+
+export interface SanitizedMediaMeta {
+  id: string;
+  name: string;
+  kind: 'image' | 'video' | 'audio' | 'subtitle';
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+  localBlobKey: string;
+  storagePath: string;
+  durationSec: number;
+  source: 'bundled_sample' | 'user_upload' | 'ai_generated';
+}
+
+export interface SanitizedProjectData {
+  ownerId: string;
+  title: string;
+  description: string;
+  aspectRatio: AspectRatio;
+  durationSec: number;
+  status: 'draft' | 'archived';
+  isDemo: boolean;
+  revision: number;
+  activeMediaId: string;
+  activeAudioId: string;
+  subtitles: SubtitleCue[];
+  edit: Project['edit'];
+  audio: Project['audio'];
+  mediaItems: SanitizedMediaMeta[];
+}
+
+export function sanitizeProjectPayload(uid: string, project: Project): SanitizedProjectData {
+  const title = clampString(project.title, BP_LIMITS.PROJECT_TITLE_MAX) || 'नया प्रोजेक्ट';
+  const description = clampString(project.description, BP_LIMITS.PROJECT_DESC_MAX);
+  const aspectRatio: AspectRatio = ALLOWED_ASPECT_RATIOS.includes(project.aspectRatio)
+    ? project.aspectRatio
+    : '16:9';
+  const rawDuration = (project.edit?.trimEndSec ?? 10) - (project.edit?.trimStartSec ?? 0);
+  const durationSec = clampNumber(rawDuration, 0, BP_LIMITS.MAX_DURATION_SEC, 10);
+  const status = project.status === 'archived' ? 'archived' : 'draft';
+
+  // Cap subtitles to keep Firestore docs strictly bounded & well below 1MB
+  const subtitles: SubtitleCue[] = (project.subtitles ?? [])
+    .slice(0, BP_LIMITS.MAX_SUBTITLES)
+    .map((cue, idx) => {
+      const startSec = clampNumber(cue.startSec, 0, BP_LIMITS.MAX_DURATION_SEC, idx * 3);
+      const endSec = clampNumber(cue.endSec, startSec, BP_LIMITS.MAX_DURATION_SEC, startSec + 3);
+      return {
+        id: toSafeFirestoreId(cue.id || `cue_${idx}`, 'cue'),
+        startSec,
+        endSec,
+        text: clampString(cue.text, BP_LIMITS.SUBTITLE_TEXT_MAX),
+      };
+    });
+
+  // Never store transient blob: URLs or data: URIs (base64 binaries) inside Firestore!
+  const mediaItems: SanitizedMediaMeta[] = (project.media ?? []).slice(0, 50).map((m, idx) => {
+    const safeUrl =
+      m.url && !m.url.startsWith('blob:') && !m.url.startsWith('data:')
+        ? m.url.slice(0, BP_LIMITS.STORAGE_PATH_MAX)
+        : '';
+    const safePath =
+      m.storagePath && m.storagePath.startsWith(`users/${uid}/`)
+        ? m.storagePath.slice(0, BP_LIMITS.STORAGE_PATH_MAX)
+        : `users/${uid}/local/${toSafeFirestoreId(m.id || `asset_${idx}`, 'asset')}`;
+
+    return {
+      id: toSafeFirestoreId(m.id || `asset_${idx}`, 'asset'),
+      name: clampString(m.name, BP_LIMITS.MEDIA_NAME_MAX) || 'media-file',
+      kind: ALLOWED_MEDIA_KINDS.includes(m.kind) ? m.kind : 'image',
+      mimeType: clampString(m.mimeType, BP_LIMITS.MIME_TYPE_MAX) || 'application/octet-stream',
+      sizeBytes: Math.round(clampNumber(m.sizeBytes, 1, BP_LIMITS.MAX_MEDIA_BYTES, 1024)),
+      url: safeUrl,
+      localBlobKey: clampString(m.localBlobKey, BP_LIMITS.ID_MAX),
+      storagePath: safePath,
+      durationSec: clampNumber(m.durationSec, 0, BP_LIMITS.MAX_DURATION_SEC, 0),
+      source:
+        m.source === 'user_upload' || m.source === 'ai_generated' ? m.source : 'bundled_sample',
+    };
+  });
+
+  const edit: Project['edit'] = {
+    aspectRatio: ALLOWED_ASPECT_RATIOS.includes(project.edit?.aspectRatio)
+      ? project.edit.aspectRatio
+      : aspectRatio,
+    zoom: clampNumber(project.edit?.zoom ?? 1, 1, 2.5, 1),
+    panX: clampNumber(project.edit?.panX ?? 0, -50, 50, 0),
+    panY: clampNumber(project.edit?.panY ?? 0, -50, 50, 0),
+    brightness: clampNumber(project.edit?.brightness ?? 100, 50, 150, 100),
+    contrast: clampNumber(project.edit?.contrast ?? 100, 50, 150, 100),
+    saturation: clampNumber(project.edit?.saturation ?? 100, 0, 200, 100),
+    trimStartSec: clampNumber(project.edit?.trimStartSec ?? 0, 0, BP_LIMITS.MAX_DURATION_SEC, 0),
+    trimEndSec: clampNumber(project.edit?.trimEndSec ?? 10, 0, BP_LIMITS.MAX_DURATION_SEC, 10),
+    outputWidth: Math.round(clampNumber(project.edit?.outputWidth ?? 1280, 320, 3840, 1280)),
+  };
+
+  const audio: Project['audio'] = {
+    volume: clampNumber(project.audio?.volume ?? 100, 0, 200, 100),
+    muted: Boolean(project.audio?.muted),
+    highPassCleanup: Boolean(project.audio?.highPassCleanup),
+    voiceBoost: Boolean(project.audio?.voiceBoost),
+  };
+
+  return {
+    ownerId: uid,
+    title,
+    description,
+    aspectRatio,
+    durationSec,
+    status,
+    isDemo: Boolean(project.isDemo),
+    revision: Math.max(1, Math.round(clampNumber(project.revision ?? 1, 1, 1000000, 1))),
+    activeMediaId: clampString(project.activeMediaId, BP_LIMITS.ID_MAX),
+    activeAudioId: clampString(project.activeAudioId, BP_LIMITS.ID_MAX),
+    subtitles,
+    edit,
+    audio,
+    mediaItems,
+  };
+}
+
+export interface SanitizedMediaDocData {
+  ownerId: string;
+  projectId: string;
+  name: string;
+  kind: 'image' | 'video' | 'audio' | 'subtitle';
+  mimeType: string;
+  sizeBytes: number;
+  storagePath: string;
+  durationSec: number;
+}
+
+export function sanitizeMediaDocPayload(
+  uid: string,
+  projectId: string,
+  asset: MediaAsset
+): SanitizedMediaDocData {
+  const safeAssetId = toSafeFirestoreId(asset.id, 'asset');
+  const storagePath =
+    asset.storagePath && asset.storagePath.startsWith(`users/${uid}/`)
+      ? asset.storagePath.slice(0, BP_LIMITS.STORAGE_PATH_MAX)
+      : `users/${uid}/local/${safeAssetId}`;
+
+  return {
+    ownerId: uid,
+    projectId: toSafeFirestoreId(projectId, 'proj'),
+    name: clampString(asset.name, BP_LIMITS.MEDIA_NAME_MAX) || 'media-file',
+    kind: ALLOWED_MEDIA_KINDS.includes(asset.kind) ? asset.kind : 'image',
+    mimeType: clampString(asset.mimeType, BP_LIMITS.MIME_TYPE_MAX) || 'application/octet-stream',
+    sizeBytes: Math.round(clampNumber(asset.sizeBytes, 1, BP_LIMITS.MAX_MEDIA_BYTES, 1024)),
+    storagePath,
+    durationSec: clampNumber(asset.durationSec, 0, BP_LIMITS.MAX_DURATION_SEC, 0),
+  };
+}
+
+export interface SanitizedJobData {
+  ownerId: string;
+  projectId: string;
+  kind: ProcessingJob['kind'];
+  label: string;
+  status: ProcessingJob['status'];
+  progress: number;
+  idempotencyKey: string;
+  provider: string;
+  attempts: number;
+  errorMessage: string;
+}
+
+export function sanitizeJobPayload(uid: string, job: ProcessingJob): SanitizedJobData {
+  const rawIdem = clampString(job.idempotencyKey, BP_LIMITS.JOB_IDEM_MAX);
+  const idempotencyKey =
+    rawIdem.length >= BP_LIMITS.JOB_IDEM_MIN ? rawIdem : `idem_job_${Date.now()}`;
+
+  return {
+    ownerId: uid,
+    projectId: clampString(job.projectId, BP_LIMITS.ID_MAX) || 'local',
+    kind: ALLOWED_JOB_KINDS.includes(job.kind) ? job.kind : 'export_project',
+    label: clampString(job.label, BP_LIMITS.JOB_LABEL_MAX) || 'प्रोसेसिंग कार्य',
+    status: ALLOWED_JOB_STATUSES.includes(job.status) ? job.status : 'queued',
+    progress: Math.round(clampNumber(job.progress, 0, 100, 0)),
+    idempotencyKey,
+    provider: clampString(job.provider, BP_LIMITS.JOB_PROVIDER_MAX) || 'browser',
+    attempts: Math.round(clampNumber(job.attempts, 0, BP_LIMITS.JOB_MAX_ATTEMPTS, 0)),
+    errorMessage: clampString(job.errorMessage, BP_LIMITS.JOB_ERROR_MAX),
+  };
+}

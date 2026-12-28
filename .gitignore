@@ -1,0 +1,14 @@
+node_modules/
+.next/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.firebaserc
+firebase-debug*.log
+service-account*.json
+*-adminsdk-*.json
+.playwright-cli/
+functions/lib/
+functions/node_modules/
