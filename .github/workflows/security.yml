@@ -37,7 +37,7 @@ jobs:
           echo "कोई गोपनीय फ़ाइल Git में ट्रैक नहीं है।"
 
       - name: Node.js 22 सेटअप करें
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
