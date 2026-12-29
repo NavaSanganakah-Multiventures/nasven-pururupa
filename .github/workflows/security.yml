@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: रिपॉज़िटरी चेकआउट करें
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: संभावित हार्ड-कोडेड सीक्रेट या निजी कुंजी की जाँच
         run: |

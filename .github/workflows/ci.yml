@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: रिपॉज़िटरी चेकआउट करें
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Node.js 22 सेटअप करें
         uses: actions/setup-node@v7
@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: रिपॉज़िटरी चेकआउट करें
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Node.js 22 सेटअप करें
         uses: actions/setup-node@v7
@@ -95,7 +95,7 @@ jobs:
         working-directory: functions
     steps:
       - name: रिपॉज़िटरी चेकआउट करें
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Node.js 20 सेटअप करें
         uses: actions/setup-node@v7
