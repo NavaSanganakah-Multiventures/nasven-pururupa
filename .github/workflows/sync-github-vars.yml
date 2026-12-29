@@ -1,0 +1,172 @@
+name: Sync GitHub Variables — Google Secret Manager से (अनुमोदन आवश्यक)
+
+# एक-क्लिक मैनुअल वर्कफ़्लो: Google Cloud Secret Manager में रखे एक सिंगल JSON कॉन्फ़िग सीक्रेट
+# (जैसे pururupa-github-vars) से केवल अनुमत गैर-गोपनीय (non-secret) Variables पढ़कर
+# GitHub Repository या Environment Variables में अपडेट करता है।
+#
+# सुरक्षा नियम:
+# - केवल एक ही JSON सीक्रेट का उपयोग करें ताकि Secret Manager के Free Tier (6 active versions)
+#   में से केवल 1 version खर्च हो।
+# - GEMINI_API_KEY, *SECRET*, *TOKEN*, *PASSWORD* जैसे असली सीक्रेट कभी भी GitHub Variables में
+#   सिंक नहीं होंगे (सख्त allowlist + blocklist लागू)।
+# - इसके लिए केवल एक बार Bootstrap की आवश्यकता है:
+#   1) GitHub Variables में GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT, FIREBASE_PROJECT_ID
+#   2) GitHub Secret में VARIABLES_SYNC_TOKEN (केवल actions-variables: write अनुमति वाला Fine-grained PAT)
+#   3) उस Service Account को केवल इसी JSON सीक्रेट पर roles/secretmanager.secretAccessor
+
+on:
+  workflow_dispatch:
+    inputs:
+      secret_name:
+        description: "Google Cloud Secret Manager का JSON कॉन्फ़िग सीक्रेट नाम"
+        required: true
+        type: string
+        default: "pururupa-github-vars"
+      target_scope:
+        description: "Variables कहाँ अपडेट करने हैं?"
+        required: true
+        type: choice
+        default: "environment"
+        options:
+          - environment
+          - repo
+      target_environment:
+        description: "Environment का नाम (जब target_scope=environment हो)"
+        required: false
+        type: string
+        default: "production"
+      dry_run:
+        description: "Dry Run (केवल जाँच करें, अभी Variables न बदलें)"
+        required: true
+        type: boolean
+        default: true
+      confirm_director_approval:
+        description: "पुष्टि करें कि डायरेक्टर का स्पष्ट अनुमोदन प्राप्त है"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sync-github-vars
+  cancel-in-progress: false
+
+jobs:
+  sync-vars:
+    name: Secret Manager से GitHub Variables सिंक
+    runs-on: ubuntu-latest
+    if: ${{ inputs.confirm_director_approval == true }}
+    timeout-minutes: 5
+    steps:
+      - name: इनपुट और Bootstrap मान सत्यापित करें
+        env:
+          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_SA: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          SYNC_TOKEN: ${{ secrets.VARIABLES_SYNC_TOKEN }}
+          SECRET_NAME: ${{ inputs.secret_name }}
+          TARGET_SCOPE: ${{ inputs.target_scope }}
+          TARGET_ENV: ${{ inputs.target_environment }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PROJECT_ID" ] || [ -z "$WIF_PROVIDER" ] || [ -z "$WIF_SA" ]; then
+            echo "::error::Bootstrap Variables गायब हैं: FIREBASE_PROJECT_ID, GCP_WORKLOAD_IDENTITY_PROVIDER और GCP_SERVICE_ACCOUNT पहले से सेट होने चाहिए।"
+            exit 1
+          fi
+          if [ "$DRY_RUN" != "true" ] && [ -z "$SYNC_TOKEN" ]; then
+            echo "::error::VARIABLES_SYNC_TOKEN सीक्रेट सेट नहीं है। Variables लिखने के लिए actions-variables: write अनुमति वाला Fine-grained PAT जोड़ें।"
+            exit 1
+          fi
+          if ! echo "$SECRET_NAME" | grep -Eq '^[a-zA-Z0-9_-]{1,255}$'; then
+            echo "::error::अमान्य secret_name प्रारूप। केवल अक्षर, अंक, '_' और '-' अनुमत हैं।"
+            exit 1
+          fi
+          if [ "$TARGET_SCOPE" = "environment" ] && ! echo "$TARGET_ENV" | grep -Eq '^[a-zA-Z0-9._-]{1,100}$'; then
+            echo "::error::अमान्य target_environment नाम।"
+            exit 1
+          fi
+          echo "Bootstrap और इनपुट सत्यापित।"
+
+      - name: Google Cloud प्रमाणीकरण (Workload Identity Federation)
+        id: gcp_auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 300s
+
+      - name: Secret Manager से JSON कॉन्फ़िग पढ़ें और GitHub Variables अपडेट करें
+        env:
+          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          SECRET_NAME: ${{ inputs.secret_name }}
+          ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
+          GH_TOKEN: ${{ secrets.VARIABLES_SYNC_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}
+          TARGET_SCOPE: ${{ inputs.target_scope }}
+          TARGET_ENV: ${{ inputs.target_environment }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+
+          URL="https://secretmanager.googleapis.com/v1/projects/${PROJECT_ID}/secrets/${SECRET_NAME}/versions/latest:access"
+          RESPONSE="$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer ${ACCESS_TOKEN}" "$URL")"
+          HTTP_CODE="$(echo "$RESPONSE" | tail -n1)"
+          BODY="$(echo "$RESPONSE" | sed '$d')"
+
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "::error::Secret Manager से '${SECRET_NAME}' पढ़ने में विफलता (HTTP ${HTTP_CODE})। कृपया जाँचें कि सीक्रेट मौजूद है और Service Account को roles/secretmanager.secretAccessor मिला है।"
+            exit 1
+          fi
+
+          PAYLOAD_JSON="$(echo "$BODY" | jq -r '.payload.data // empty' | base64 -d)"
+          if [ -z "$PAYLOAD_JSON" ] || ! echo "$PAYLOAD_JSON" | jq -e 'type == "object"' >/dev/null 2>&1; then
+            echo "::error::सीक्रेट का मान वैध JSON object नहीं है।"
+            exit 1
+          fi
+
+          # केवल गैर-गोपनीय (non-secret) कॉन्फ़िग Variables की सख्त allowlist
+          ALLOWED_KEYS='^(FIREBASE_PROJECT_ID|FIRESTORE_DATABASE_ID|APP_URL|NASVEN_OIDC_ISSUER|NASVEN_OIDC_CLIENT_ID|PURURUPA_EDITION_MODE|PURURUPA_MAX_UPLOAD_MB|PURURUPA_ENABLE_PAID_AI_MODELS)$'
+
+          SYNCED_COUNT=0
+          SKIPPED_COUNT=0
+
+          while IFS= read -r KEY; do
+            # नाम वैध हो और allowlist से मेल खाए; अन्य कोई भी कुंजी (जैसे GEMINI_API_KEY) ब्लॉक होगी
+            if ! echo "$KEY" | grep -Eq "$ALLOWED_KEYS"; then
+              echo "::warning::सुरक्षा के कारण कुंजी '${KEY}' छोड़ी गई (allowlist में नहीं है)।"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            VAL_TYPE="$(echo "$PAYLOAD_JSON" | jq -r --arg k "$KEY" '.[$k] | type')"
+            if [ "$VAL_TYPE" != "string" ] && [ "$VAL_TYPE" != "number" ] && [ "$VAL_TYPE" != "boolean" ]; then
+              echo "::warning::कुंजी '${KEY}' का प्रकार '${VAL_TYPE}' समर्थित नहीं है (केवल string/number/boolean)।"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            VAL="$(echo "$PAYLOAD_JSON" | jq -r --arg k "$KEY" '.[$k] | tostring')"
+            # सावधानी: लॉग में मान कभी प्रिंट न करें
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "[DRY RUN] सेट की जाती: ${KEY} (scope=${TARGET_SCOPE}, length=${#VAL})"
+            else
+              TMP_VAL="$(mktemp)"
+              printf '%s' "$VAL" > "$TMP_VAL"
+              if [ "$TARGET_SCOPE" = "environment" ]; then
+                gh variable set "$KEY" --repo "$GITHUB_REPO" --env "$TARGET_ENV" --body-file "$TMP_VAL"
+                echo "अपडेट की गई: ${KEY} -> environment:${TARGET_ENV}"
+              else
+                gh variable set "$KEY" --repo "$GITHUB_REPO" --body-file "$TMP_VAL"
+                echo "अपडेट की गई: ${KEY} -> repo"
+              fi
+              rm -f "$TMP_VAL"
+            fi
+            SYNCED_COUNT=$((SYNCED_COUNT + 1))
+          done < <(echo "$PAYLOAD_JSON" | jq -r 'keys[]')
+
+          echo "पूर्ण: सिंक=${SYNCED_COUNT}, छोड़ी गईं=${SKIPPED_COUNT}, dry_run=${DRY_RUN}"
