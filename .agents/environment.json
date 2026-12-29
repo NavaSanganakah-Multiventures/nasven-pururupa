@@ -1,0 +1,9 @@
+{
+  "install": "npm ci --no-audit --no-fund && npm --prefix functions install --no-audit --no-fund --no-package-lock && npx next typegen && npm --prefix functions run build",
+  "terminals": [
+    {
+      "name": "Dev Server",
+      "command": "PURURUPA_EDITION_MODE=local PURURUPA_ENABLE_PAID_AI_MODELS=false npm run dev"
+    }
+  ]
+}
