@@ -66,7 +66,7 @@ function normalizeSecretValue(value: unknown): string | undefined {
  * Returns only the single requested server secret by key name.
  */
 export function getServerSecret(key: string): string | undefined {
-  if (!key || typeof key !== 'string') {
+  if (!key || typeof key !== 'string' || key === SECRETS_JSON_ENV) {
     return undefined;
   }
 

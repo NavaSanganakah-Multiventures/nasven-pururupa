@@ -53,6 +53,22 @@ test('server-secrets: extracts only the requested key from PURURUPA_SECRETS_JSON
   );
 });
 
+test('server-secrets: never returns the PURURUPA_SECRETS_JSON bundle itself', () => {
+  withEnv(
+    {
+      GEMINI_API_KEY: undefined,
+      PURURUPA_SECRETS_JSON: JSON.stringify({
+        GEMINI_API_KEY: 'synthetic-gemini-value',
+        ANOTHER_SECRET: 'synthetic-other-value',
+      }),
+    },
+    () => {
+      assert.equal(getServerSecret('PURURUPA_SECRETS_JSON'), undefined);
+      assert.equal(hasServerSecret('PURURUPA_SECRETS_JSON'), false);
+    }
+  );
+});
+
 test('server-secrets: prefers direct process.env over PURURUPA_SECRETS_JSON', () => {
   withEnv(
     {
