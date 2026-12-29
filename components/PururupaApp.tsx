@@ -83,11 +83,14 @@ function PururupaAppInner() {
   );
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('saved');
 
-  // Track created object URLs for clean lifecycle revocation on unmount only
+  // Track created object URLs, timers, and latest state refs for deterministic sync
   const createdUrlsRef = useRef<string[]>([]);
   const mediaHydratedRef = useRef(false);
   const projectSyncTimersRef = useRef<Map<string, number>>(new Map());
   const newDialogRef = useRef<HTMLDialogElement | null>(null);
+  const inFlightSyncsRef = useRef(0);
+  const projectsRef = useRef<Project[]>(projects);
+  const jobsRef = useRef<ProcessingJob[]>(jobs);
 
   // New project dialog
   const [showNewDialog, setShowNewDialog] = useState(false);
@@ -108,6 +111,7 @@ function PururupaAppInner() {
     reason: string | null;
     syncReady: boolean;
   } | null>(null);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
   const [dbLoading, setDbLoading] = useState(false);
   const [dbSyncing, setDbSyncing] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
@@ -116,6 +120,14 @@ function PururupaAppInner() {
   const isDbSyncReady = Boolean(dbStatus?.syncReady);
   const locale = preferences.locale;
   const theme = preferences.theme;
+
+  useEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
+
+  useEffect(() => {
+    jobsRef.current = jobs;
+  }, [jobs]);
 
   const notify = useCallback((msg: string, tone: 'info' | 'error' = 'info') => {
     setToast({ msg, tone });
@@ -153,10 +165,11 @@ function PururupaAppInner() {
     }
   }, [showNewDialog]);
 
-  // Helper: persist a single action to real Firestore via Admin SDK bridge
+  // Helper: persist a single action to real Firestore via Admin SDK bridge (safe under concurrency)
   const postDbSync = useCallback(
     async (payload: Record<string, unknown>, options?: { silent?: boolean }): Promise<boolean> => {
       if (!isDbSyncReady) return false;
+      inFlightSyncsRef.current += 1;
       setSaveState('saving');
       setDbSyncing(true);
       try {
@@ -179,9 +192,11 @@ function PururupaAppInner() {
           if (!options?.silent) notify(errText, 'error');
           return false;
         }
-        setDbError(null);
         setLastDbSyncAt(data.syncedAt || new Date().toISOString());
-        setSaveState('saved');
+        if (inFlightSyncsRef.current <= 1) {
+          setDbError(null);
+          setSaveState('saved');
+        }
         return true;
       } catch {
         const errText =
@@ -192,7 +207,8 @@ function PururupaAppInner() {
         if (!options?.silent) notify(errText, 'error');
         return false;
       } finally {
-        setDbSyncing(false);
+        inFlightSyncsRef.current = Math.max(0, inFlightSyncsRef.current - 1);
+        setDbSyncing(inFlightSyncsRef.current > 0);
       }
     },
     [isDbSyncReady, locale, notify]
@@ -236,12 +252,14 @@ function PururupaAppInner() {
       if (Array.isArray(data.projects)) {
         const realProjects = data.projects.filter((p) => !p?.isDemo);
         const restored = await hydrateProjectsWithLocalBlobs(realProjects);
+        projectsRef.current = restored;
         setProjects(restored);
         setActiveProjectId((curr) =>
           restored.some((p) => p.id === curr) ? curr : (restored[0]?.id ?? '')
         );
       }
       if (Array.isArray(data.jobs)) {
+        jobsRef.current = data.jobs;
         setJobs(data.jobs);
       }
       setLastDbSyncAt(data.syncedAt || new Date().toISOString());
@@ -250,23 +268,23 @@ function PururupaAppInner() {
     [hydrateProjectsWithLocalBlobs]
   );
 
-  // Debounced local cache mirror (real user data only — never demo data)
+  // Debounced local cache mirror — gated behind workspaceReady so initial empty state never overwrites saved data
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !workspaceReady) return;
     const timer = window.setTimeout(() => {
       repo.saveProjects(projects);
       if (!isDbSyncReady) setSaveState('saved');
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [isDbSyncReady, hydrated, projects, repo]);
+  }, [isDbSyncReady, hydrated, workspaceReady, projects, repo]);
 
   useEffect(() => {
-    if (hydrated) repo.saveJobs(jobs);
-  }, [hydrated, jobs, repo]);
+    if (hydrated && workspaceReady) repo.saveJobs(jobs);
+  }, [hydrated, workspaceReady, jobs, repo]);
 
   useEffect(() => {
-    if (hydrated) repo.savePreferences(preferences);
-  }, [hydrated, preferences, repo]);
+    if (hydrated && workspaceReady) repo.savePreferences(preferences);
+  }, [hydrated, workspaceReady, preferences, repo]);
 
   // Automatic real Firestore connection & pull on login (no demo data fallback)
   const nasvenSub = nasvenUser?.sub ?? '';
@@ -277,9 +295,11 @@ function PururupaAppInner() {
       setDbLoading(true);
       setDbError(null);
       try {
+        const savedPrefs = repo.loadPreferences();
         const statusRes = await fetch('/api/db/status', { credentials: 'include' });
         if (!statusRes.ok) {
           if (!cancelled) {
+            setPreferences(savedPrefs);
             setDbError(
               locale === 'hi'
                 ? 'डेटाबेस स्थिति प्राप्त नहीं हो सकी।'
@@ -310,25 +330,34 @@ function PururupaAppInner() {
           };
           if (cancelled) return;
           if (!syncRes.ok) {
+            setPreferences(savedPrefs);
             setDbError(
               syncData.error ||
                 (locale === 'hi' ? 'Firestore से डेटा लोड नहीं हो सका।' : 'Failed to load data from Firestore.')
             );
             return;
           }
+          if (!syncData.preferences) {
+            setPreferences(savedPrefs);
+          }
           await applyCloudSnapshot(syncData);
         } else if (!mediaHydratedRef.current) {
           mediaHydratedRef.current = true;
           const cachedProjects = repo.loadProjects();
           const restored = await hydrateProjectsWithLocalBlobs(cachedProjects);
+          const cachedJobs = repo.loadJobs();
           if (!cancelled) {
+            projectsRef.current = restored;
+            jobsRef.current = cachedJobs;
+            setPreferences(savedPrefs);
             setProjects(restored);
             setActiveProjectId(restored[0]?.id ?? '');
-            setJobs(repo.loadJobs());
+            setJobs(cachedJobs);
           }
         }
       } catch {
         if (!cancelled) {
+          setPreferences(repo.loadPreferences());
           setDbError(
             locale === 'hi'
               ? 'Firestore सर्वर से संपर्क नहीं हो सका।'
@@ -336,7 +365,10 @@ function PururupaAppInner() {
           );
         }
       } finally {
-        if (!cancelled) setDbLoading(false);
+        if (!cancelled) {
+          setDbLoading(false);
+          setWorkspaceReady(true);
+        }
       }
     }
     void connectAndPullFirestore();
@@ -450,15 +482,19 @@ function PururupaAppInner() {
   const handleUpdateProject = useCallback(
     (updated: Project) => {
       setSaveState('saving');
-      let nextProject: Project | null = null;
-      setProjects((prev) =>
-        prev.map((p) => {
-          if (p.id !== updated.id) return p;
-          nextProject = { ...updated, isDemo: false, revision: (p.revision ?? 0) + 1 };
-          return nextProject;
-        })
+      const existing = projectsRef.current.find((p) => p.id === updated.id);
+      if (!existing) return;
+      const nextProject: Project = {
+        ...updated,
+        isDemo: false,
+        revision: (existing.revision ?? 0) + 1,
+      };
+      const nextProjects = projectsRef.current.map((p) =>
+        p.id === updated.id ? nextProject : p
       );
-      if (nextProject) scheduleProjectSync(nextProject);
+      projectsRef.current = nextProjects;
+      setProjects(nextProjects);
+      scheduleProjectSync(nextProject);
     },
     [scheduleProjectSync]
   );
@@ -518,7 +554,9 @@ function PururupaAppInner() {
       updatedAt: now,
     };
 
-    setProjects((prev) => [created, ...prev]);
+    const nextCreated = [created, ...projectsRef.current];
+    projectsRef.current = nextCreated;
+    setProjects(nextCreated);
     setActiveProjectId(created.id);
     setNewTitle('');
     setNewDesc('');
@@ -539,20 +577,19 @@ function PururupaAppInner() {
       window.clearTimeout(pendingTimer);
       projectSyncTimersRef.current.delete(projectId);
     }
-    const target = projects.find((p) => p.id === projectId);
+    const target = projectsRef.current.find((p) => p.id === projectId);
     if (target) {
       for (const m of target.media) {
         if (m.url.startsWith('blob:')) URL.revokeObjectURL(m.url);
         if (m.localBlobKey) await repo.removeMediaBlob(m.localBlobKey);
       }
     }
-    setProjects((prev) => {
-      const next = prev.filter((p) => p.id !== projectId);
-      if (activeProjectId === projectId) {
-        setActiveProjectId(next[0]?.id ?? '');
-      }
-      return next;
-    });
+    const nextProjects = projectsRef.current.filter((p) => p.id !== projectId);
+    projectsRef.current = nextProjects;
+    setProjects(nextProjects);
+    if (activeProjectId === projectId) {
+      setActiveProjectId(nextProjects[0]?.id ?? '');
+    }
     notify(locale === 'hi' ? 'प्रोजेक्ट हटा दिया गया।' : 'Project deleted.');
     if (isDbSyncReady) {
       void postDbSync({ action: 'delete_project', projectId });
@@ -571,7 +608,9 @@ function PururupaAppInner() {
         idempotencyKey: idemKey,
       });
       const completed = transitionJob(transitionJob(queued, 'running', { progress: 60 }), 'completed');
-      setJobs((prev) => [completed, ...prev]);
+      const nextJobs = [completed, ...jobsRef.current];
+      jobsRef.current = nextJobs;
+      setJobs(nextJobs);
       if (isDbSyncReady) {
         void postDbSync({ action: 'upsert_job', job: completed }, { silent: true });
       }
@@ -589,7 +628,7 @@ function PururupaAppInner() {
       executor: () => Promise<T>;
     }): Promise<T | null> => {
       const idemKey = generateIdempotencyKey(params.kind, params.projectId, params.signature);
-      const duplicate = findExistingIdempotentJob(jobs, idemKey);
+      const duplicate = findExistingIdempotentJob(jobsRef.current, idemKey);
       if (duplicate) {
         notify(
           locale === 'hi'
@@ -608,7 +647,9 @@ function PururupaAppInner() {
         idempotencyKey: idemKey,
       });
       const running = transitionJob(queued, 'running', { progress: 25 });
-      setJobs((prev) => [running, ...prev]);
+      const startedJobs = [running, ...jobsRef.current];
+      jobsRef.current = startedJobs;
+      setJobs(startedJobs);
       if (isDbSyncReady) {
         void postDbSync({ action: 'upsert_job', job: running }, { silent: true });
       }
@@ -616,7 +657,9 @@ function PururupaAppInner() {
       try {
         const result = await params.executor();
         const done = transitionJob(running, 'completed');
-        setJobs((prev) => prev.map((j) => (j.id === running.id ? done : j)));
+        const doneJobs = jobsRef.current.map((j) => (j.id === running.id ? done : j));
+        jobsRef.current = doneJobs;
+        setJobs(doneJobs);
         if (isDbSyncReady) {
           void postDbSync({ action: 'upsert_job', job: done }, { silent: true });
         }
@@ -625,30 +668,31 @@ function PururupaAppInner() {
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Error';
         const failed = transitionJob(running, 'failed', { errorMessage: msg });
-        setJobs((prev) => prev.map((j) => (j.id === running.id ? failed : j)));
+        const failedJobs = jobsRef.current.map((j) => (j.id === running.id ? failed : j));
+        jobsRef.current = failedJobs;
+        setJobs(failedJobs);
         if (isDbSyncReady) {
           void postDbSync({ action: 'upsert_job', job: failed }, { silent: true });
         }
         throw err;
       }
     },
-    [isDbSyncReady, jobs, locale, notify, postDbSync]
+    [isDbSyncReady, locale, notify, postDbSync]
   );
 
   const handleRetryJob = (jobId: string) => {
+    const existing = jobsRef.current.find((j) => j.id === jobId);
+    if (!existing) return;
     let updatedJob: ProcessingJob | null = null;
-    setJobs((prev) =>
-      prev.map((j) => {
-        if (j.id !== jobId) return j;
-        try {
-          updatedJob = transitionJob(j, 'queued');
-          return updatedJob;
-        } catch {
-          return j;
-        }
-      })
-    );
-    if (updatedJob && isDbSyncReady) {
+    try {
+      updatedJob = transitionJob(existing, 'queued');
+    } catch {
+      return;
+    }
+    const nextJobs = jobsRef.current.map((j) => (j.id === jobId ? updatedJob! : j));
+    jobsRef.current = nextJobs;
+    setJobs(nextJobs);
+    if (isDbSyncReady) {
       void postDbSync({ action: 'upsert_job', job: updatedJob }, { silent: true });
     }
     notify(
@@ -659,35 +703,44 @@ function PururupaAppInner() {
   };
 
   const handleCancelJob = (jobId: string) => {
+    const existing = jobsRef.current.find((j) => j.id === jobId);
+    if (!existing) return;
     let updatedJob: ProcessingJob | null = null;
-    setJobs((prev) =>
-      prev.map((j) => {
-        if (j.id !== jobId) return j;
-        try {
-          updatedJob = transitionJob(j, 'cancelled');
-          return updatedJob;
-        } catch {
-          return j;
-        }
-      })
-    );
-    if (updatedJob && isDbSyncReady) {
+    try {
+      updatedJob = transitionJob(existing, 'cancelled');
+    } catch {
+      return;
+    }
+    const nextJobs = jobsRef.current.map((j) => (j.id === jobId ? updatedJob! : j));
+    jobsRef.current = nextJobs;
+    setJobs(nextJobs);
+    if (isDbSyncReady) {
       void postDbSync({ action: 'upsert_job', job: updatedJob }, { silent: true });
     }
     notify(locale === 'hi' ? 'कार्य रद्द कर दिया गया।' : 'Job cancelled.');
   };
 
   const handleClearFinishedJobs = () => {
-    const toRemove = jobs.filter(
+    const toRemove = jobsRef.current.filter(
       (j) => j.status === 'completed' || j.status === 'failed' || j.status === 'cancelled'
     );
-    setJobs((prev) =>
-      prev.filter((j) => j.status === 'queued' || j.status === 'running')
+    const remaining = jobsRef.current.filter(
+      (j) => j.status === 'queued' || j.status === 'running'
     );
-    if (isDbSyncReady) {
-      for (const job of toRemove.slice(0, 30)) {
-        void postDbSync({ action: 'delete_job', jobId: job.id }, { silent: true });
-      }
+    jobsRef.current = remaining;
+    setJobs(remaining);
+    if (isDbSyncReady && toRemove.length > 0) {
+      void (async () => {
+        const batchSize = 10;
+        for (let i = 0; i < toRemove.length; i += batchSize) {
+          const chunk = toRemove.slice(i, i + batchSize);
+          await Promise.all(
+            chunk.map((job) =>
+              postDbSync({ action: 'delete_job', jobId: job.id }, { silent: true })
+            )
+          );
+        }
+      })();
     }
     notify(locale === 'hi' ? 'पूर्ण व रद्द कार्य हटा दिए गए।' : 'Cleared finished jobs.');
   };
@@ -735,6 +788,8 @@ function PururupaAppInner() {
     createdUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
     createdUrlsRef.current = [];
     await repo.clearAll();
+    projectsRef.current = [];
+    jobsRef.current = [];
     setProjects([]);
     setActiveProjectId('');
     setJobs([]);

@@ -475,7 +475,7 @@ export function DashboardView({
             {[0, 1, 2].map((idx) => (
               <div
                 key={idx}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden animate-pulse"
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden motion-safe:animate-pulse"
               >
                 <div className="aspect-video w-full bg-slate-200 dark:bg-slate-800" />
                 <div className="p-5 space-y-3">
