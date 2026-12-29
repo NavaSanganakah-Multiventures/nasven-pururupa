@@ -110,6 +110,15 @@
         "progress": 0,
         "attempts": 0
       },
+      "allowedKinds": [
+        "export_image",
+        "export_subtitles",
+        "export_project",
+        "ai_assist",
+        "ai_tts",
+        "ai_transcribe",
+        "extract_content"
+      ],
       "requiredFields": [
         "ownerId",
         "projectId",

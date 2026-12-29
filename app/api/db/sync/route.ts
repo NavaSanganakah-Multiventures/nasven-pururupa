@@ -9,7 +9,7 @@ import {
   sanitizeUserProfilePayload,
   toSafeFirestoreId,
 } from '@/lib/firebase-validation';
-import { SESSION_COOKIE_NAME, getSession, isAllowedRequestOrigin } from '@/lib/oauth';
+import { SESSION_COOKIE_NAME, getSessionAsync, isAllowedRequestOrigin } from '@/lib/oauth';
 import { redactSecrets } from '@/lib/redact';
 import type { ConsentEvent, ProcessingJob, Project, UserPreferences } from '@/lib/types';
 
@@ -19,9 +19,11 @@ function toIso(val: unknown): string {
   return new Date().toISOString();
 }
 
-function getAuthenticatedOwner(request: NextRequest): { ownerId: string; displayName: string } | null {
+async function getAuthenticatedOwner(
+  request: NextRequest
+): Promise<{ ownerId: string; displayName: string } | null> {
   const sessionId = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const session = getSession(sessionId);
+  const session = await getSessionAsync(sessionId);
   if (!session) return null;
   return {
     ownerId: toSafeFirestoreId(session.user.sub, 'nasven_user'),
@@ -83,7 +85,7 @@ const SyncActionSchema = z.discriminatedUnion('action', [
 ]);
 
 export async function GET(request: NextRequest) {
-  const owner = getAuthenticatedOwner(request);
+  const owner = await getAuthenticatedOwner(request);
   if (!owner) {
     return NextResponse.json(
       { error: 'कृपया पहले NASVEN Account से साइन इन करें।' },
@@ -210,7 +212,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'अमान्य अनुरोध स्रोत।' }, { status: 403 });
   }
 
-  const owner = getAuthenticatedOwner(request);
+  const owner = await getAuthenticatedOwner(request);
   if (!owner) {
     return NextResponse.json(
       { error: 'कृपया पहले NASVEN Account से साइन इन करें।' },

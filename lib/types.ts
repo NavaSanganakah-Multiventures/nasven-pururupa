@@ -72,7 +72,8 @@ export type JobKind =
   | 'export_project'
   | 'ai_assist'
   | 'ai_tts'
-  | 'ai_transcribe';
+  | 'ai_transcribe'
+  | 'extract_content';
 
 export interface ProcessingJob {
   id: string;

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AI_CAPABILITIES } from '@/lib/ai-providers';
-import { requireAuthenticatedSession } from '@/lib/auth-guard';
+import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
 import { isPaidModelsEnabled } from '@/lib/gemini-server';
 import { hasServerSecret } from '@/lib/server-secrets';
 
 export async function GET(req: NextRequest) {
-  const auth = requireAuthenticatedSession(req);
+  const auth = await requireAuthenticatedSessionAsync(req);
   if (!auth.ok) {
     return NextResponse.json({
       authenticated: false,

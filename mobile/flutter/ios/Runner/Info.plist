@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>hi</string>
+	<key>CFBundleDisplayName</key>
+	<string>NASVEN Pururupa</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.nasven.pururupa</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>nasven_pururupa</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
+	<key>CFBundleVersion</key>
+	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.nasven.pururupa.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.nasven.pururupa</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>अपनी अनुमति से वॉइसओवर और ऑडियो ट्रांसक्रिप्शन रिकॉर्ड करने के लिए माइक्रोफ़ोन की अनुमति आवश्यक है।</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>वीडियो व इमेज संपादन के लिए अपने प्रोजेक्ट में मीडिया जोड़ने हेतु फ़ोटो लाइब्रेरी की अनुमति आवश्यक है।</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>तैयार किए गए वीडियो और इमेज आपके डिवाइस में सहेजने के लिए अनुमति आवश्यक है।</string>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIStatusBarHidden</key>
+	<false/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>

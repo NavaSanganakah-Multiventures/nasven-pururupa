@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   SESSION_COOKIE_NAME,
-  deleteSession,
+  deleteSessionAsync,
   getNasvenOidcConfig,
   isAllowedRequestOrigin,
 } from '@/lib/oauth';
@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
   }
 
   const sid = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const removed = deleteSession(sid);
+  const removed = await deleteSessionAsync(sid);
 
   // Best-effort upstream logout notification (never fails local sign-out)
   if (removed?.accessToken) {

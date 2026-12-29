@@ -53,6 +53,7 @@ export const ALLOWED_JOB_KINDS = [
   'ai_assist',
   'ai_tts',
   'ai_transcribe',
+  'extract_content',
 ] as const;
 export const ALLOWED_JOB_STATUSES = ['queued', 'running', 'completed', 'failed', 'cancelled'] as const;
 
