@@ -7,16 +7,33 @@
 
 runConfig:
   minInstances: 0
-  maxInstances: 4
+  # Keep maxInstances at 1 until lib/oauth.ts pending OAuth state/sessions move off in-memory Maps
+  maxInstances: 1
   concurrency: 40
   cpu: 1
   memoryMiB: 512
 
 env:
   - variable: PURURUPA_EDITION_MODE
-    value: local
+    value: official-nasven-oidc
     availability:
       - BUILD
+      - RUNTIME
+
+  - variable: APP_URL
+    value: "https://pururupa.nasven.com"
+    availability:
+      - BUILD
+      - RUNTIME
+
+  - variable: NASVEN_OIDC_ISSUER
+    value: "https://api.nasven.com"
+    availability:
+      - RUNTIME
+
+  - variable: NASVEN_OIDC_CLIENT_ID
+    value: "nasven_pururupa_web"
+    availability:
       - RUNTIME
 
   - variable: PURURUPA_MAX_UPLOAD_MB
@@ -30,12 +47,8 @@ env:
       - RUNTIME
 
   # Secret Manager references (bind real values only after Director approval)
+  # Note: NASVEN_OIDC_CLIENT_SECRET is intentionally omitted because nasven_pururupa_web uses public PKCE (isPublic: true).
   - variable: GEMINI_API_KEY
     secret: GEMINI_API_KEY
-    availability:
-      - RUNTIME
-
-  - variable: NASVEN_OIDC_CLIENT_SECRET
-    secret: NASVEN_OIDC_CLIENT_SECRET
     availability:
       - RUNTIME
