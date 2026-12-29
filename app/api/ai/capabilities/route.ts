@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server';
 import { AI_CAPABILITIES } from '@/lib/ai-providers';
 import { isPaidModelsEnabled } from '@/lib/gemini-server';
+import { hasServerSecret } from '@/lib/server-secrets';
 
 export async function GET() {
   const paidEnabled = isPaidModelsEnabled();
-  const hasGeminiKey = Boolean(
-    process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
-  );
+  const hasGeminiKey = hasServerSecret('GEMINI_API_KEY');
 
   return NextResponse.json({
     hasServerKey: hasGeminiKey,
