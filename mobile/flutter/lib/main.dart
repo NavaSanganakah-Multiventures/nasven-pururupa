@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'config/app_config.dart';
+import 'screens/extraction_hub_screen.dart';
+import 'screens/home_screen.dart';
+import 'theme/app_theme.dart';
 
 void main() {
   runApp(const PururupaMobileApp());
@@ -27,29 +30,12 @@ class _PururupaMobileAppState extends State<PururupaMobileApp> {
 
   @override
   Widget build(BuildContext context) {
-    const brandNavy = Color(0xFF1E3A5F);
-    const brandSky = Color(0xFF38BDF8);
-
     return MaterialApp(
       title: _isHindi ? AppConfig.appNameHi : AppConfig.appNameEn,
       debugShowCheckedModeBanner: false,
       themeMode: _themeMode,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: brandNavy,
-          brightness: Brightness.light,
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF6F7F9),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: brandSky,
-          brightness: Brightness.dark,
-        ),
-        scaffoldBackgroundColor: const Color(0xFF0F1218),
-      ),
+      theme: PururupaTheme.light(),
+      darkTheme: PururupaTheme.dark(),
       home: _signedIn
           ? _WorkspaceShell(
               isHindi: _isHindi,
@@ -63,7 +49,7 @@ class _PururupaMobileAppState extends State<PururupaMobileApp> {
               isHindi: _isHindi,
               onToggleLocale: _toggleLocale,
               onToggleTheme: _toggleTheme,
-              onContinuePreviewNotice: () {
+              onSignInPressed: () {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
@@ -84,13 +70,13 @@ class _LoginGateScreen extends StatelessWidget {
     required this.isHindi,
     required this.onToggleLocale,
     required this.onToggleTheme,
-    required this.onContinuePreviewNotice,
+    required this.onSignInPressed,
   });
 
   final bool isHindi;
   final VoidCallback onToggleLocale;
   final VoidCallback onToggleTheme;
-  final VoidCallback onContinuePreviewNotice;
+  final VoidCallback onSignInPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -121,11 +107,6 @@ class _LoginGateScreen extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  side: BorderSide(color: scheme.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Column(
@@ -154,7 +135,7 @@ class _LoginGateScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 24),
                       FilledButton.icon(
-                        onPressed: onContinuePreviewNotice,
+                        onPressed: onSignInPressed,
                         icon: const Icon(Icons.login),
                         label: Text(
                           isHindi
@@ -202,16 +183,14 @@ class _WorkspaceShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      _PlaceholderStatusPage(
-        icon: Icons.home_outlined,
-        title: isHindi ? 'होम डैशबोर्ड' : 'Dashboard',
-        subtitle: isHindi
-            ? 'आपके वीडियो प्रोजेक्ट, एक्सट्रैक्शन व सिंक स्थिति यहाँ दिखेंगी।'
-            : 'Your video projects, extractions, and sync status appear here.',
-        badge: isHindi ? 'शुरुआती ढाँचा' : 'Starter Scaffold',
+      HomeScreen(
+        isHindi: isHindi,
+        onOpenExtraction: () => onSelectTab(1),
+        onOpenVideo: () => onSelectTab(2),
+        onOpenVoice: () => onSelectTab(3),
       ),
-      _ExtractionHubPage(isHindi: isHindi),
-      _PlaceholderStatusPage(
+      ExtractionHubScreen(isHindi: isHindi),
+      _StatusPage(
         icon: Icons.movie_creation_outlined,
         title: isHindi ? 'AI वीडियो जनरेटर' : 'AI Video Generator',
         subtitle: isHindi
@@ -219,7 +198,7 @@ class _WorkspaceShell extends StatelessWidget {
             : 'Connects to the private Python worker (Compute Engine or Cloud Run).',
         badge: isHindi ? 'अनुमोदन आवश्यक (Phase 2)' : 'Approval Required (Phase 2)',
       ),
-      _PlaceholderStatusPage(
+      _StatusPage(
         icon: Icons.record_voice_over_outlined,
         title: isHindi ? 'सहमति-आधारित वॉइस क्लोनिंग' : 'Consent-based Voice Cloning',
         subtitle: isHindi
@@ -227,7 +206,7 @@ class _WorkspaceShell extends StatelessWidget {
             : 'Explicit speaker consent and anti-impersonation check required.',
         badge: isHindi ? 'अनुमोदन आवश्यक (Phase 2)' : 'Approval Required (Phase 2)',
       ),
-      _PlaceholderStatusPage(
+      _StatusPage(
         icon: Icons.work_history_outlined,
         title: isHindi ? 'प्रोसेसिंग जॉब्स' : 'Processing Jobs',
         subtitle: isHindi
@@ -289,85 +268,8 @@ class _WorkspaceShell extends StatelessWidget {
   }
 }
 
-class _ExtractionHubPage extends StatelessWidget {
-  const _ExtractionHubPage({required this.isHindi});
-
-  final bool isHindi;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final items = [
-      (
-        Icons.videocam_outlined,
-        isHindi ? 'वीडियो एक्सट्रैक्शन' : 'Video Extraction',
-        isHindi ? 'MP4, MOV, WebM मेटाडेटा व ऑडियो ट्रैक' : 'MP4, MOV, WebM metadata & audio track',
-      ),
-      (
-        Icons.graphic_eq_outlined,
-        isHindi ? 'ऑडियो एक्सट्रैक्शन' : 'Audio Extraction',
-        isHindi ? 'MP3, WAV, M4A स्ट्रीम जानकारी व विश्लेषण' : 'MP3, WAV, M4A stream info & analysis',
-      ),
-      (
-        Icons.image_outlined,
-        isHindi ? 'इमेज एक्सट्रैक्शन' : 'Image Extraction',
-        isHindi ? 'PNG, JPG, WebP आकार, प्रारूप व विवरण' : 'PNG, JPG, WebP size, format & info',
-      ),
-      (
-        Icons.picture_as_pdf_outlined,
-        isHindi ? 'PDF एक्सट्रैक्शन' : 'PDF Extraction',
-        isHindi ? 'पृष्ठ संख्या और AI-एजेंट हेतु स्वच्छ टेक्स्ट' : 'Page count & clean text for AI agent',
-      ),
-      (
-        Icons.description_outlined,
-        isHindi ? 'दस्तावेज़ एक्सट्रैक्शन' : 'Document Extraction',
-        isHindi ? 'DOCX, TXT, MD, CSV, JSON, SRT, VTT' : 'DOCX, TXT, MD, CSV, JSON, SRT, VTT',
-      ),
-    ];
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(
-          isHindi ? 'AI एजेंट एक्सट्रैक्शन हब' : 'AI Agent Extraction Hub',
-          style: Theme.of(context)
-              .textTheme
-              .titleLarge
-              ?.copyWith(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          isHindi
-              ? 'Python वर्कर (/extract) से किसी भी मीडिया या दस्तावेज़ को संरचित JSON व चंक्स में बदलें।'
-              : 'Convert any media or document into structured JSON chunks via Python worker (/extract).',
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 16),
-        for (final item in items)
-          Card(
-            elevation: 0,
-            margin: const EdgeInsets.only(bottom: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: scheme.outlineVariant),
-            ),
-            child: ListTile(
-              leading: Icon(item.$1, color: scheme.primary),
-              title: Text(item.$2, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(item.$3),
-              trailing: Chip(label: Text(isHindi ? 'तैयार' : 'Ready')),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _PlaceholderStatusPage extends StatelessWidget {
-  const _PlaceholderStatusPage({
+class _StatusPage extends StatelessWidget {
+  const _StatusPage({
     required this.icon,
     required this.title,
     required this.subtitle,
