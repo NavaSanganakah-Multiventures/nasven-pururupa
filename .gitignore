@@ -12,3 +12,6 @@ service-account*.json
 .playwright-cli/
 functions/lib/
 functions/node_modules/
+
+# Generated TypeScript incremental build metadata
+*.tsbuildinfo
