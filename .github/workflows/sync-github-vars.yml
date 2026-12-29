@@ -167,10 +167,10 @@ jobs:
             else
               printf '%s' "$VAL" > "$TMP_VAL"
               if [ "$TARGET_SCOPE" = "environment" ]; then
-                gh variable set "$KEY" --repo "$GITHUB_REPO" --env "$TARGET_ENV" --body-file "$TMP_VAL"
+                gh variable set "$KEY" --repo "$GITHUB_REPO" --env "$TARGET_ENV" < "$TMP_VAL"
                 echo "अपडेट की गई: ${KEY} -> environment:${TARGET_ENV}"
               else
-                gh variable set "$KEY" --repo "$GITHUB_REPO" --body-file "$TMP_VAL"
+                gh variable set "$KEY" --repo "$GITHUB_REPO" < "$TMP_VAL"
                 echo "अपडेट की गई: ${KEY} -> repo"
               fi
               : > "$TMP_VAL"
