@@ -294,12 +294,27 @@ function PururupaAppInner() {
     async function connectAndPullFirestore() {
       setDbLoading(true);
       setDbError(null);
+      const restoreLocalCache = async (prefs: UserPreferences) => {
+        if (mediaHydratedRef.current) return;
+        mediaHydratedRef.current = true;
+        const cachedProjects = repo.loadProjects();
+        const restored = await hydrateProjectsWithLocalBlobs(cachedProjects);
+        const cachedJobs = repo.loadJobs();
+        if (!cancelled) {
+          projectsRef.current = restored;
+          jobsRef.current = cachedJobs;
+          setPreferences(prefs);
+          setProjects(restored);
+          setActiveProjectId(restored[0]?.id ?? '');
+          setJobs(cachedJobs);
+        }
+      };
       try {
         const savedPrefs = repo.loadPreferences();
         const statusRes = await fetch('/api/db/status', { credentials: 'include' });
         if (!statusRes.ok) {
+          await restoreLocalCache(savedPrefs);
           if (!cancelled) {
-            setPreferences(savedPrefs);
             setDbError(
               locale === 'hi'
                 ? 'डेटाबेस स्थिति प्राप्त नहीं हो सकी।'
@@ -330,34 +345,25 @@ function PururupaAppInner() {
           };
           if (cancelled) return;
           if (!syncRes.ok) {
-            setPreferences(savedPrefs);
-            setDbError(
-              syncData.error ||
-                (locale === 'hi' ? 'Firestore से डेटा लोड नहीं हो सका।' : 'Failed to load data from Firestore.')
-            );
+            await restoreLocalCache(savedPrefs);
+            if (!cancelled) {
+              setDbError(
+                syncData.error ||
+                  (locale === 'hi' ? 'Firestore से डेटा लोड नहीं हो सका।' : 'Failed to load data from Firestore.')
+              );
+            }
             return;
           }
           if (!syncData.preferences) {
             setPreferences(savedPrefs);
           }
           await applyCloudSnapshot(syncData);
-        } else if (!mediaHydratedRef.current) {
-          mediaHydratedRef.current = true;
-          const cachedProjects = repo.loadProjects();
-          const restored = await hydrateProjectsWithLocalBlobs(cachedProjects);
-          const cachedJobs = repo.loadJobs();
-          if (!cancelled) {
-            projectsRef.current = restored;
-            jobsRef.current = cachedJobs;
-            setPreferences(savedPrefs);
-            setProjects(restored);
-            setActiveProjectId(restored[0]?.id ?? '');
-            setJobs(cachedJobs);
-          }
+        } else {
+          await restoreLocalCache(savedPrefs);
         }
       } catch {
+        await restoreLocalCache(repo.loadPreferences());
         if (!cancelled) {
-          setPreferences(repo.loadPreferences());
           setDbError(
             locale === 'hi'
               ? 'Firestore सर्वर से संपर्क नहीं हो सका।'

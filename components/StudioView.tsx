@@ -65,21 +65,27 @@ interface StudioViewProps {
 }
 
 function downloadBlob(content: string | Blob, fileName: string, mimeType: string) {
-  const safeMime = mimeType === 'image/png' ? 'image/png' : 'application/octet-stream';
-  const blob =
-    content instanceof Blob
-      ? content.type === 'image/png'
-        ? content
-        : new Blob([content], { type: 'application/octet-stream' })
-      : new Blob([content], { type: safeMime });
+  const isPng = mimeType === 'image/png' && content instanceof Blob && content.type === 'image/png';
+  const payload: BlobPart =
+    typeof content === 'string' ? new TextEncoder().encode(content) : content;
+  const blob = isPng ? content : new Blob([payload], { type: 'application/octet-stream' });
   const objectUrl = URL.createObjectURL(blob);
-  if (!objectUrl.startsWith('blob:')) {
+  let verifiedUrl = '';
+  try {
+    const parsed = new URL(objectUrl);
+    if (parsed.protocol === 'blob:' && parsed.origin === window.location.origin) {
+      verifiedUrl = parsed.toString();
+    }
+  } catch {
+    verifiedUrl = '';
+  }
+  if (!verifiedUrl) {
     URL.revokeObjectURL(objectUrl);
     return;
   }
   const safeName = fileName.replace(/[\r\n<>:"/\\|?*]+/g, '_').slice(0, 120) || 'pururupa-export';
   const a = document.createElement('a');
-  a.href = objectUrl;
+  a.href = verifiedUrl;
   a.download = safeName;
   a.rel = 'noopener noreferrer';
   document.body.appendChild(a);
