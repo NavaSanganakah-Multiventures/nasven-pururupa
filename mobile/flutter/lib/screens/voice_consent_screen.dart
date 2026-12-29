@@ -175,7 +175,11 @@ class _VoiceConsentScreenState extends State<VoiceConsentScreen> {
                 FilledButton.icon(
                   onPressed: null,
                   icon: const Icon(Icons.lock_outline),
-                  label: const Text('अनुमोदन आवश्यक (Phase 2)'),
+                  label: Text(
+                    widget.isHindi
+                        ? 'अनुमोदन आवश्यक (Phase 2)'
+                        : 'Approval Required (Phase 2)',
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Text(

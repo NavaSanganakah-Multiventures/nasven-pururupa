@@ -28,8 +28,14 @@ class _PururupaMobileAppState extends State<PururupaMobileApp> {
   void _toggleLocale() => setState(() => _isHindi = !_isHindi);
 
   void _toggleTheme() => setState(() {
-        _themeMode =
-            _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+        final effectiveBrightness = _themeMode == ThemeMode.system
+            ? WidgetsBinding.instance.platformDispatcher.platformBrightness
+            : (_themeMode == ThemeMode.dark
+                ? Brightness.dark
+                : Brightness.light);
+        _themeMode = effectiveBrightness == Brightness.dark
+            ? ThemeMode.light
+            : ThemeMode.dark;
       });
 
   @override

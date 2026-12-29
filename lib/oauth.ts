@@ -202,8 +202,54 @@ export function getNasvenOidcConfig(): {
   };
 }
 
-function sha256Hex(value: string): string {
-  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+const OAUTH_DOC_ID_CONTEXT = 'nasven-pururupa-oauth-doc-id-v1';
+const OAUTH_SCRYPT_OPTIONS: crypto.ScryptOptions = { N: 16384, r: 8, p: 1 };
+const OAUTH_HASH_BYTES = 32;
+
+function scryptAsync(value: string, salt: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(value, salt, OAUTH_HASH_BYTES, OAUTH_SCRYPT_OPTIONS, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(derivedKey);
+    });
+  });
+}
+
+/**
+ * Derives a deterministic 64-hex-char Firestore document ID from a high-entropy
+ * CSPRNG OAuth token (`state` or `sessionId`) using scrypt so raw tokens are
+ * never stored as document IDs.
+ */
+export async function deriveOAuthDocId(token: string): Promise<string> {
+  const derived = await scryptAsync(token, OAUTH_DOC_ID_CONTEXT);
+  return derived.toString('hex');
+}
+
+function hashOAuthNonceSync(nonce: string, saltHex?: string): string {
+  const salt = saltHex || crypto.randomBytes(16).toString('hex');
+  const derived = crypto
+    .scryptSync(nonce, salt, OAUTH_HASH_BYTES, OAUTH_SCRYPT_OPTIONS)
+    .toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export async function hashOAuthNonceAsync(nonce: string, saltHex?: string): Promise<string> {
+  const salt = saltHex || crypto.randomBytes(16).toString('hex');
+  const derived = (await scryptAsync(nonce, salt)).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyNonceHashSync(storedHash: string, cookieNonce: string): boolean {
+  const sep = storedHash.indexOf(':');
+  if (sep <= 0) return false;
+  const saltHex = storedHash.slice(0, sep);
+  const actual = hashOAuthNonceSync(cookieNonce, saltHex);
+  const expectedBuf = Buffer.from(storedHash, 'utf8');
+  const actualBuf = Buffer.from(actual, 'utf8');
+  return (
+    expectedBuf.length === actualBuf.length &&
+    crypto.timingSafeEqual(expectedBuf, actualBuf)
+  );
 }
 
 function base64Url(buf: Buffer): string {
@@ -230,7 +276,7 @@ export function createOAuthState(codeVerifier: string): { state: string; nonce: 
   const state = crypto.randomBytes(32).toString('hex');
   const nonce = crypto.randomBytes(32).toString('hex');
   pendingStates.set(state, {
-    nonceHash: sha256Hex(nonce),
+    nonceHash: hashOAuthNonceSync(nonce),
     codeVerifier,
     expiresAt: now + STATE_TTL_MS,
   });
@@ -247,12 +293,7 @@ export function consumeOAuthState(
   pendingStates.delete(incomingState); // Single-use
   if (entry.expiresAt <= Date.now()) return { ok: false };
 
-  const expectedBuf = Buffer.from(entry.nonceHash, 'utf8');
-  const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
-  if (
-    expectedBuf.length !== actualBuf.length ||
-    !crypto.timingSafeEqual(expectedBuf, actualBuf)
-  ) {
+  if (!verifyNonceHashSync(entry.nonceHash, cookieNonce)) {
     return { ok: false };
   }
   return { ok: true, codeVerifier: entry.codeVerifier };
@@ -351,9 +392,13 @@ function parseSessionEntry(data: Record<string, unknown> | undefined): SessionEn
   };
 }
 
-function verifyNonceHash(expectedHash: string, cookieNonce: string): boolean {
-  const expectedBuf = Buffer.from(expectedHash, 'utf8');
-  const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
+async function verifyNonceHashAsync(storedHash: string, cookieNonce: string): Promise<boolean> {
+  const sep = storedHash.indexOf(':');
+  if (sep <= 0) return false;
+  const saltHex = storedHash.slice(0, sep);
+  const actual = await hashOAuthNonceAsync(cookieNonce, saltHex);
+  const expectedBuf = Buffer.from(storedHash, 'utf8');
+  const actualBuf = Buffer.from(actual, 'utf8');
   return (
     expectedBuf.length === actualBuf.length &&
     crypto.timingSafeEqual(expectedBuf, actualBuf)
@@ -419,7 +464,7 @@ export const memoryOAuthStore: OAuthStore = {
 
 /**
  * Firestore Admin SDK OAuthStore for multi-instance Cloud Run / App Hosting deployments.
- * Uses SHA-256 hashes of `state` and `sessionId` as document IDs (never raw tokens) and
+ * Uses scrypt-derived hashes of `state` and `sessionId` as document IDs (never raw tokens) and
  * atomic transactions to guarantee single-use OAuth state consumption.
  */
 export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
@@ -427,7 +472,7 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
 ): OAuthStore {
   return {
     async saveState(state, entry) {
-      const docRef = db.collection(OAUTH_STATES_COLLECTION).doc(sha256Hex(state));
+      const docRef = db.collection(OAUTH_STATES_COLLECTION).doc(await deriveOAuthDocId(state));
       try {
         await docRef.set({
           nonceHash: entry.nonceHash,
@@ -444,7 +489,7 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
     },
 
     async consumeState(state) {
-      const docRef = db.collection(OAUTH_STATES_COLLECTION).doc(sha256Hex(state));
+      const docRef = db.collection(OAUTH_STATES_COLLECTION).doc(await deriveOAuthDocId(state));
       try {
         return await db.runTransaction(async (tx) => {
           const snap = await tx.get(docRef);
@@ -465,7 +510,7 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
     },
 
     async saveSession(sessionId, entry) {
-      const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(sha256Hex(sessionId));
+      const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(await deriveOAuthDocId(sessionId));
       try {
         const docPayload: Record<string, unknown> = {
           accessToken: entry.accessToken,
@@ -486,7 +531,7 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
     },
 
     async getSession(sessionId) {
-      const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(sha256Hex(sessionId));
+      const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(await deriveOAuthDocId(sessionId));
       try {
         const snap = await docRef.get();
         if (!snap.exists) return null;
@@ -506,7 +551,7 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
     },
 
     async deleteSession(sessionId) {
-      const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(sha256Hex(sessionId));
+      const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(await deriveOAuthDocId(sessionId));
       try {
         return await db.runTransaction(async (tx) => {
           const snap = await tx.get(docRef);
@@ -543,7 +588,7 @@ export async function createOAuthStateAsync(
   const state = crypto.randomBytes(32).toString('hex');
   const nonce = crypto.randomBytes(32).toString('hex');
   await resolveOAuthStore(store).saveState(state, {
-    nonceHash: sha256Hex(nonce),
+    nonceHash: await hashOAuthNonceAsync(nonce),
     codeVerifier,
     expiresAt: Date.now() + STATE_TTL_MS,
   });
@@ -558,7 +603,7 @@ export async function consumeOAuthStateAsync(
   if (!incomingState || !cookieNonce) return { ok: false };
   const entry = await resolveOAuthStore(store).consumeState(incomingState);
   if (!entry || entry.expiresAt <= Date.now()) return { ok: false };
-  if (!verifyNonceHash(entry.nonceHash, cookieNonce)) return { ok: false };
+  if (!(await verifyNonceHashAsync(entry.nonceHash, cookieNonce))) return { ok: false };
   return { ok: true, codeVerifier: entry.codeVerifier };
 }
 

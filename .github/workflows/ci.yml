@@ -120,6 +120,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: वर्कर निर्भरताएँ इंस्टॉल करें
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install -r worker/requirements.txt httpx
+          python3 -c "import fastapi, httpx, pypdf, docx, PIL; print('Worker API test deps OK')"
+
       - name: Python सिंटैक्स जाँच (py_compile)
         run: python3 -m py_compile worker/*.py
 

@@ -148,6 +148,48 @@ class TestExtractors(unittest.TestCase):
         with self.assertRaises(ValueError):
             extract_audio_snippet_wav(b"x" * (MAX_DIRECT_UPLOAD_BYTES + 1), ".mp4")
 
+    def test_probe_media_metadata_handles_timeout_and_bad_json(self) -> None:
+        with (
+            mock.patch.object(extractors.shutil, "which", return_value="/usr/bin/ffprobe"),
+            mock.patch.object(
+                extractors.subprocess,
+                "run",
+                side_effect=subprocess.TimeoutExpired(cmd=["ffprobe"], timeout=30),
+            ),
+        ):
+            res_timeout = extract_content(b"fake-mp4", "clip.mp4", "video/mp4")
+        self.assertTrue(res_timeout["metadata"]["ffprobe_available"])
+        self.assertFalse(res_timeout["metadata"]["probe_ok"])
+
+        bad_json_proc = subprocess.CompletedProcess(
+            args=["ffprobe"], returncode=0, stdout="{not-json"
+        )
+        with (
+            mock.patch.object(extractors.shutil, "which", return_value="/usr/bin/ffprobe"),
+            mock.patch.object(extractors.subprocess, "run", return_value=bad_json_proc),
+        ):
+            res_bad_json = extract_content(b"fake-mp3", "audio.mp3", "audio/mpeg")
+        self.assertTrue(res_bad_json["metadata"]["ffprobe_available"])
+        self.assertFalse(res_bad_json["metadata"]["probe_ok"])
+
+        bad_duration_proc = subprocess.CompletedProcess(
+            args=["ffprobe"],
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "format": {"format_name": "mp4", "duration": "N/A"},
+                    "streams": [{"codec_type": "video", "width": 1280, "height": 720}],
+                }
+            ),
+        )
+        with (
+            mock.patch.object(extractors.shutil, "which", return_value="/usr/bin/ffprobe"),
+            mock.patch.object(extractors.subprocess, "run", return_value=bad_duration_proc),
+        ):
+            res_bad_dur = extract_content(b"fake-mp4", "clip.mp4", "video/mp4")
+        self.assertTrue(res_bad_dur["metadata"]["probe_ok"])
+        self.assertIsNone(res_bad_dur["metadata"]["duration_sec"])
+
 
 if __name__ == "__main__":
     unittest.main()

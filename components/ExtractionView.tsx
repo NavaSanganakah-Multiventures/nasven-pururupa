@@ -313,9 +313,18 @@ export function ExtractionView({
 
       if (res.status === 503 && data.code === 'WORKER_NOT_CONFIGURED') {
         if (TEXT_EXTENSIONS.has(ext) || IMAGE_EXTENSIONS.has(ext)) {
-          const preview = await buildLocalPreview(selectedFile, ext);
-          if (preview) {
-            setResult(preview);
+          try {
+            const preview = await buildLocalPreview(selectedFile, ext);
+            if (preview) {
+              setResult(preview);
+              return;
+            }
+          } catch {
+            setError(
+              locale === 'hi'
+                ? 'स्थानीय ब्राउज़र प्रीव्यू तैयार नहीं हो सका। चयनित छवि या टेक्स्ट फ़ाइल क्षतिग्रस्त हो सकती है।'
+                : 'Could not generate a local browser preview. The selected image or text file may be corrupt.'
+            );
             return;
           }
         }

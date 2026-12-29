@@ -109,21 +109,40 @@ def _probe_media_metadata(file_path: str) -> dict[str, Any]:
         "-show_streams",
         file_path,
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
+    except (subprocess.TimeoutExpired, OSError):
+        return {"ffprobe_available": True, "probe_ok": False}
+
     if proc.returncode != 0 or not proc.stdout:
         return {"ffprobe_available": True, "probe_ok": False}
 
-    data = json.loads(proc.stdout)
-    fmt = data.get("format", {})
-    streams = data.get("streams", [])
-    video_streams = [s for s in streams if s.get("codec_type") == "video"]
-    audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
+    try:
+        data = json.loads(proc.stdout)
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return {"ffprobe_available": True, "probe_ok": False}
+
+    if not isinstance(data, dict):
+        return {"ffprobe_available": True, "probe_ok": False}
+
+    fmt = data.get("format") if isinstance(data.get("format"), dict) else {}
+    raw_streams = data.get("streams")
+    streams = raw_streams if isinstance(raw_streams, list) else []
+    video_streams = [s for s in streams if isinstance(s, dict) and s.get("codec_type") == "video"]
+    audio_streams = [s for s in streams if isinstance(s, dict) and s.get("codec_type") == "audio"]
+
+    duration_sec: float | None = None
+    if fmt.get("duration") is not None:
+        try:
+            duration_sec = float(fmt["duration"])
+        except (ValueError, TypeError):
+            duration_sec = None
 
     result: dict[str, Any] = {
         "ffprobe_available": True,
         "probe_ok": True,
         "format_name": fmt.get("format_name"),
-        "duration_sec": float(fmt["duration"]) if fmt.get("duration") else None,
+        "duration_sec": duration_sec,
         "has_video": len(video_streams) > 0,
         "has_audio": len(audio_streams) > 0,
     }

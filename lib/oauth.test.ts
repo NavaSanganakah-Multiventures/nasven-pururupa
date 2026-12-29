@@ -12,19 +12,17 @@ import {
   createOAuthStateAsync,
   deleteSession,
   deleteSessionAsync,
+  deriveOAuthDocId,
   generatePkcePair,
   getSession,
   getSessionAsync,
+  hashOAuthNonceAsync,
   renderOAuthCallbackHtml,
   saveSession,
   saveSessionAsync,
   type OAuthDocRef,
   type OAuthFirestoreLike,
 } from './oauth';
-
-function sha256Hex(value: string): string {
-  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
-}
 
 function createMockFirestore() {
   const collections = new Map<string, Map<string, Record<string, unknown>>>();
@@ -199,9 +197,9 @@ test('oauth async: Firestore store hashes doc IDs, consumes state atomically, an
 
   const created = await createOAuthStateAsync(codeVerifier, store);
   const statesCol = mock.getCollection(OAUTH_STATES_COLLECTION);
-  const expectedStateDocId = sha256Hex(created.state);
+  const expectedStateDocId = await deriveOAuthDocId(created.state);
   assert.equal(statesCol.has(created.state), false, 'raw state must never be stored as doc ID');
-  assert.equal(statesCol.has(expectedStateDocId), true, 'SHA-256 hash of state must be doc ID');
+  assert.equal(statesCol.has(expectedStateDocId), true, 'scrypt hash of state must be doc ID');
 
   const consumed = await consumeOAuthStateAsync(created.state, created.nonce, store);
   assert.equal(consumed.ok, true);
@@ -214,18 +212,19 @@ test('oauth async: Firestore store hashes doc IDs, consumes state atomically, an
 
   // Expired state stored with epoch ms must be deleted and fail
   const expiredState = 'expired_raw_state_token';
-  statesCol.set(sha256Hex(expiredState), {
-    nonceHash: sha256Hex('nonce-expired'),
+  const expiredStateDocId = await deriveOAuthDocId(expiredState);
+  statesCol.set(expiredStateDocId, {
+    nonceHash: await hashOAuthNonceAsync('nonce-expired'),
     codeVerifier,
     expiresAt: Date.now() - 5_000,
   });
   const expiredResult = await consumeOAuthStateAsync(expiredState, 'nonce-expired', store);
   assert.equal(expiredResult.ok, false);
-  assert.equal(statesCol.has(sha256Hex(expiredState)), false);
+  assert.equal(statesCol.has(expiredStateDocId), false);
 
-  // Session saved without idToken omits undefined field and uses SHA-256 doc ID
+  // Session saved without idToken omits undefined field and uses scrypt doc ID
   const sid = 'raw_session_token_abc123';
-  const expectedSessionDocId = sha256Hex(sid);
+  const expectedSessionDocId = await deriveOAuthDocId(sid);
   await saveSessionAsync(
     sid,
     {
@@ -245,13 +244,14 @@ test('oauth async: Firestore store hashes doc IDs, consumes state atomically, an
 
   // Expired session with plain epoch ms is deleted on read
   const expiredSid = 'expired_raw_session_token';
-  sessionsCol.set(sha256Hex(expiredSid), {
+  const expiredSidDocId = await deriveOAuthDocId(expiredSid);
+  sessionsCol.set(expiredSidDocId, {
     accessToken: 'expired-token',
     user: { sub: 'usr_exp', name: 'Exp', email: 'exp@example.com', emailVerified: false },
     expiresAt: Date.now() - 10_000,
   });
   assert.equal(await getSessionAsync(expiredSid, store), null);
-  assert.equal(sessionsCol.has(sha256Hex(expiredSid)), false);
+  assert.equal(sessionsCol.has(expiredSidDocId), false);
 
   // Explicit delete removes active session
   const deleted = await deleteSessionAsync(sid, store);

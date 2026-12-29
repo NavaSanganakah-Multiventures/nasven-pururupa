@@ -46,10 +46,18 @@ class PururupaApiClient {
   Future<Map<String, dynamic>> fetchAiCapabilities({
     required String accessToken,
   }) async {
+    final trimmedToken = accessToken.trim();
+    if (trimmedToken.isEmpty) {
+      throw const PururupaApiException(
+        statusCode: 401,
+        code: 'UNAUTHORIZED',
+        message: 'कृपया पहले NASVEN Account से साइन इन करें।',
+      );
+    }
     final uri = Uri.parse('$_baseUrl/api/ai/capabilities');
     final resp = await _client.get(
       uri,
-      headers: _buildHeaders(accessToken),
+      headers: _buildHeaders(trimmedToken),
     );
     return _decodeJson(resp);
   }
@@ -138,8 +146,9 @@ class PururupaApiClient {
     final headers = <String, String>{
       'Accept': 'application/json',
     };
-    if (accessToken != null && accessToken.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $accessToken';
+    final trimmed = accessToken?.trim() ?? '';
+    if (trimmed.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $trimmed';
     }
     return headers;
   }

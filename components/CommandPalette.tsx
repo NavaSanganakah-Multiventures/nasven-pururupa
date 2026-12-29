@@ -180,7 +180,7 @@ export function CommandPalette({ open, locale, actions, onClose }: CommandPalett
           </button>
         </div>
 
-        <div className="relative flex items-center border-b border-slate-200 dark:border-slate-800 px-3">
+        <div className="relative flex items-center border-b border-slate-200 dark:border-slate-800 px-3 focus-within:border-[#1e3a5f] dark:focus-within:border-sky-400">
           <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
           <label htmlFor={inputId} className="sr-only">
             {t(locale, 'commandPalettePlaceholder')}
@@ -203,7 +203,7 @@ export function CommandPalette({ open, locale, actions, onClose }: CommandPalett
             placeholder={t(locale, 'commandPalettePlaceholder')}
             autoComplete="off"
             spellCheck={false}
-            className="w-full bg-transparent px-3 py-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+            className="w-full rounded-md bg-transparent px-3 py-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
           />
         </div>
 

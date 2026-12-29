@@ -169,18 +169,18 @@ export function DashboardView({
             onClick={onGoToExtract}
             className="flex flex-col items-start justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-left hover:border-[#1e3a5f] dark:hover:border-sky-400 transition-colors"
           >
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-[#1e3a5f] dark:text-sky-400">
+            <span className="block space-y-2">
+              <span className="flex items-center gap-2 text-[#1e3a5f] dark:text-sky-400">
                 <ScanText className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="font-mono text-[11px] font-medium">01</span>
-              </div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              </span>
+              <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {t(locale, 'morphStepExtractTitle')}
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              </span>
+              <span className="block text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {t(locale, 'morphStepExtractDesc')}
-              </p>
-            </div>
+              </span>
+            </span>
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
               {locale === 'hi' ? 'प्रीव्यू / वर्कर रूट' : 'Preview / worker route'}
               <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -193,18 +193,18 @@ export function DashboardView({
             disabled={projects.length === 0}
             className="flex flex-col items-start justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-left hover:border-[#1e3a5f] dark:hover:border-sky-400 disabled:opacity-50 transition-colors"
           >
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-[#1e3a5f] dark:text-sky-400">
+            <span className="block space-y-2">
+              <span className="flex items-center gap-2 text-[#1e3a5f] dark:text-sky-400">
                 <Film className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="font-mono text-[11px] font-medium">02</span>
-              </div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              </span>
+              <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {t(locale, 'morphStepStudioTitle')}
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              </span>
+              <span className="block text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {t(locale, 'morphStepStudioDesc')}
-              </p>
-            </div>
+              </span>
+            </span>
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
               {locale === 'hi' ? 'स्थानीय रूप से उपलब्ध' : 'Available locally'}
               <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -216,18 +216,18 @@ export function DashboardView({
             onClick={onGoToAI}
             className="flex flex-col items-start justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-left hover:border-[#1e3a5f] dark:hover:border-sky-400 transition-colors"
           >
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-[#1e3a5f] dark:text-sky-400">
+            <span className="block space-y-2">
+              <span className="flex items-center gap-2 text-[#1e3a5f] dark:text-sky-400">
                 <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="font-mono text-[11px] font-medium">03</span>
-              </div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              </span>
+              <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {t(locale, 'morphStepAITitle')}
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              </span>
+              <span className="block text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {t(locale, 'morphStepAIDesc')}
-              </p>
-            </div>
+              </span>
+            </span>
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
               {locale === 'hi' ? 'सर्वर रूट तैयार' : 'Server route ready'}
               <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -239,18 +239,18 @@ export function DashboardView({
             onClick={onGoToDocs}
             className="flex flex-col items-start justify-between gap-3 rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/40 dark:bg-amber-950/20 p-4 text-left hover:border-amber-400 dark:hover:border-amber-700 transition-colors"
           >
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-400">
+            <span className="block space-y-2">
+              <span className="flex items-center gap-2 text-amber-800 dark:text-amber-400">
                 <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="font-mono text-[11px] font-medium">04</span>
-              </div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              </span>
+              <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {t(locale, 'morphStepPhase2Title')}
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              </span>
+              <span className="block text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {t(locale, 'morphStepPhase2Desc')}
-              </p>
-            </div>
+              </span>
+            </span>
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 dark:text-amber-400">
               {t(locale, 'phase2ApprovalLabel')}
             </span>

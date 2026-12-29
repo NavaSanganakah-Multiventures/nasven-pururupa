@@ -1039,7 +1039,7 @@ function PururupaAppInner() {
         aria-label={locale === 'hi' ? 'मोबाइल नेविगेशन' : 'Mobile navigation'}
         className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131720]"
       >
-        <div className="grid grid-cols-6 h-14">
+        <div className="grid grid-cols-6 min-h-14 py-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
@@ -1048,12 +1048,12 @@ function PururupaAppInner() {
                 key={item.id}
                 type="button"
                 onClick={() => setView(item.id)}
-                className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[10px] leading-tight font-medium ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-tight font-medium ${
                   active ? 'text-[#1e3a5f] dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="truncate max-w-[56px]">{item.label}</span>
+                <span className="w-full text-center break-words line-clamp-2">{item.label}</span>
               </button>
             );
           })}
