@@ -7,6 +7,7 @@ import {
   Home,
   Languages,
   ListChecks,
+  LogOut,
   Moon,
   Plus,
   Shield,
@@ -40,6 +41,7 @@ import { AIToolsView } from './AIToolsView';
 import { DashboardView } from './DashboardView';
 import { FirestoreErrorBoundary } from './FirestoreErrorBoundary';
 import { JobsView } from './JobsView';
+import { LoginGateView } from './LoginGateView';
 import { NasvenAuthProvider, useNasvenAuth } from './NasvenAuthProvider';
 import { OfflineIndicator } from './OfflineIndicator';
 import { StudioView } from './StudioView';
@@ -174,6 +176,7 @@ function PururupaAppInner() {
 
   const nasvenSub = nasvenUser?.sub ?? '';
   useEffect(() => {
+    if (!nasvenSub) return;
     let cancelled = false;
     async function checkDbStatus() {
       try {
@@ -563,11 +566,42 @@ function PururupaAppInner() {
     { id: 'account', label: t(locale, 'navAccount'), icon: Shield },
   ];
 
+  if (!hydrated || !nasvenAuthReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f6f7f9] dark:bg-[#0f1218] px-4 text-sm text-slate-600 dark:text-slate-400">
+        {locale === 'hi' ? 'सत्र सत्यापित किया जा रहा है…' : 'Verifying session…'}
+      </div>
+    );
+  }
+
+  if (!nasvenUser) {
+    return (
+      <LoginGateView
+        locale={locale}
+        theme={theme}
+        configured={nasvenConfigured}
+        configError={nasvenConfigError}
+        issuerHost={nasvenIssuerHost}
+        authError={nasvenAuthError}
+        signingIn={nasvenSigningIn}
+        onSignIn={() => {
+          void signInWithNasven();
+        }}
+        onToggleLocale={() =>
+          setPreferences((p) => ({ ...p, locale: p.locale === 'hi' ? 'en' : 'hi' }))
+        }
+        onToggleTheme={() =>
+          setPreferences((p) => ({ ...p, theme: p.theme === 'dark' ? 'light' : 'dark' }))
+        }
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#f6f7f9] dark:bg-[#0f1218] text-slate-900 dark:text-slate-100 pb-16 md:pb-0 transition-colors">
       {/* Strict 3-zone Top Bar Contract */}
       <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#131720]/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6">
           <button
             type="button"
             onClick={() => setView('dashboard')}
@@ -601,7 +635,7 @@ function PururupaAppInner() {
             })}
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => openNewProjectDialog()}
@@ -609,6 +643,23 @@ function PururupaAppInner() {
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               {t(locale, 'newProject')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void signOutNasven().then(() => {
+                  setPreferences((p) => ({ ...p, authMode: 'local' }));
+                  notify(locale === 'hi' ? 'साइन आउट हो गए।' : 'Signed out.');
+                });
+              }}
+              aria-label={locale === 'hi' ? 'साइन आउट' : 'Sign out'}
+              title={nasvenUser.name}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden lg:inline">
+                {locale === 'hi' ? 'साइन आउट' : 'Sign out'}
+              </span>
             </button>
           </div>
         </div>
