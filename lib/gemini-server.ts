@@ -1,9 +1,10 @@
 import { GoogleGenAI } from '@google/genai';
+import { getServerSecret } from './server-secrets';
 
 function ensureKey(): string {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key || key === 'MY_GEMINI_API_KEY') {
-    throw new Error('GEMINI_API_KEY कॉन्फ़िगर नहीं है। कृपया Settings > Secrets में API कुंजी सेट करें।');
+  const key = getServerSecret('GEMINI_API_KEY');
+  if (!key) {
+    throw new Error('GEMINI_API_KEY कॉन्फ़िगर नहीं है। कृपया .env.local या PURURUPA_SECRETS_JSON सीक्रेट में API कुंजी सेट करें।');
   }
   return key;
 }

@@ -46,9 +46,11 @@ env:
     availability:
       - RUNTIME
 
-  # Secret Manager references (bind real values only after Director approval)
+  # Secret Manager reference (single JSON secret to keep Free Tier usage at 1 active version).
+  # Expected key structure inside PURURUPA_SECRETS_JSON (never commit real values):
+  #   { "GEMINI_API_KEY": "..." }
   # Note: NASVEN_OIDC_CLIENT_SECRET is intentionally omitted because nasven_pururupa_web uses public PKCE (isPublic: true).
-  - variable: GEMINI_API_KEY
-    secret: GEMINI_API_KEY
+  - variable: PURURUPA_SECRETS_JSON
+    secret: PURURUPA_SECRETS_JSON
     availability:
       - RUNTIME
