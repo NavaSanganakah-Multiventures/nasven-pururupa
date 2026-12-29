@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'config/app_config.dart';
 import 'screens/extraction_hub_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/jobs_screen.dart';
+import 'screens/voice_consent_screen.dart';
 import 'theme/app_theme.dart';
 
 void main() {
@@ -16,6 +18,8 @@ class PururupaMobileApp extends StatefulWidget {
 }
 
 class _PururupaMobileAppState extends State<PururupaMobileApp> {
+  final GlobalKey<ScaffoldMessengerState> _messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
   bool _isHindi = true;
   ThemeMode _themeMode = ThemeMode.system;
   bool _signedIn = false;
@@ -31,6 +35,7 @@ class _PururupaMobileAppState extends State<PururupaMobileApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      scaffoldMessengerKey: _messengerKey,
       title: _isHindi ? AppConfig.appNameHi : AppConfig.appNameEn,
       debugShowCheckedModeBanner: false,
       themeMode: _themeMode,
@@ -50,7 +55,7 @@ class _PururupaMobileAppState extends State<PururupaMobileApp> {
               onToggleLocale: _toggleLocale,
               onToggleTheme: _toggleTheme,
               onSignInPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
+                _messengerKey.currentState?.showSnackBar(
                   SnackBar(
                     content: Text(
                       _isHindi
@@ -198,22 +203,8 @@ class _WorkspaceShell extends StatelessWidget {
             : 'Connects to the private Python worker (Compute Engine or Cloud Run).',
         badge: isHindi ? 'अनुमोदन आवश्यक (Phase 2)' : 'Approval Required (Phase 2)',
       ),
-      _StatusPage(
-        icon: Icons.record_voice_over_outlined,
-        title: isHindi ? 'सहमति-आधारित वॉइस क्लोनिंग' : 'Consent-based Voice Cloning',
-        subtitle: isHindi
-            ? 'वक्ता की स्पष्ट सहमति और गैर-प्रतिरूपण सत्यापन अनिवार्य।'
-            : 'Explicit speaker consent and anti-impersonation check required.',
-        badge: isHindi ? 'अनुमोदन आवश्यक (Phase 2)' : 'Approval Required (Phase 2)',
-      ),
-      _StatusPage(
-        icon: Icons.work_history_outlined,
-        title: isHindi ? 'प्रोसेसिंग जॉब्स' : 'Processing Jobs',
-        subtitle: isHindi
-            ? 'Firestore जॉब स्थिति: queued, running, completed, failed।'
-            : 'Firestore job statuses: queued, running, completed, failed.',
-        badge: isHindi ? 'ब्लूप्रिंट तैयार' : 'Blueprint Ready',
-      ),
+      VoiceConsentScreen(isHindi: isHindi),
+      JobsScreen(isHindi: isHindi),
     ];
 
     return Scaffold(

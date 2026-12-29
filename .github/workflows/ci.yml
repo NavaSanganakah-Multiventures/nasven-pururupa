@@ -106,3 +106,22 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
+
+  worker-verify:
+    name: Python Worker Syntax & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: रिपॉज़िटरी चेकआउट करें
+        uses: actions/checkout@v7
+
+      - name: Python 3.12 सेटअप करें
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python सिंटैक्स जाँच (py_compile)
+        run: python3 -m py_compile worker/*.py
+
+      - name: वर्कर यूनिट टेस्ट चलाएँ
+        run: PYTHONPATH=worker python3 -m unittest discover -s worker -p 'test_*.py' -v

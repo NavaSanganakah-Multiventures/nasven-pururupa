@@ -1,12 +1,18 @@
 rules_version = '2';
 
 // NASVEN Pururupa — Deny-by-default Firebase Storage Rules
-// Enforces user-level isolation, MIME type allowlists, and strict 50MB file-size ceiling.
+// Enforces user-level isolation, verified email writes/deletes, MIME type allowlists, and strict 50MB file-size ceiling.
 
 service firebase.storage {
   match /b/{bucket}/o {
     function isOwner(userId) {
       return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return request.auth != null
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
     }
 
     function isAllowedMime() {
@@ -24,11 +30,12 @@ service firebase.storage {
     // User-scoped project media
     match /users/{userId}/projects/{projectId}/{fileName} {
       allow read: if isOwner(userId);
-      allow write: if isOwner(userId)
+      allow create, update: if isVerifiedOwner(userId)
+        && request.resource != null
         && request.resource.size > 0
         && request.resource.size <= 50 * 1024 * 1024
         && isAllowedMime();
-      allow delete: if isOwner(userId);
+      allow delete: if isVerifiedOwner(userId);
     }
   }
 }

@@ -91,6 +91,7 @@ service cloud.firestore {
         && edit.saturation is number && edit.saturation >= 0 && edit.saturation <= 200
         && edit.trimStartSec is number && edit.trimStartSec >= 0 && edit.trimStartSec <= 7200
         && edit.trimEndSec is number && edit.trimEndSec >= 0 && edit.trimEndSec <= 7200
+        && edit.trimStartSec <= edit.trimEndSec
         && edit.outputWidth is int && edit.outputWidth >= 320 && edit.outputWidth <= 3840;
     }
 
@@ -164,7 +165,7 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && isValidString(data.projectId, 1, 128)
         && data.kind is string
-        && data.kind in ['export_image', 'export_subtitles', 'export_project', 'ai_assist', 'ai_tts', 'ai_transcribe']
+        && data.kind in ['export_image', 'export_subtitles', 'export_project', 'ai_assist', 'ai_tts', 'ai_transcribe', 'extract_content']
         && isValidString(data.label, 1, 160)
         && data.status is string
         && data.status in ['queued', 'running', 'completed', 'failed', 'cancelled']
@@ -183,6 +184,8 @@ service cloud.firestore {
 
     // ------------------------------------------------------------------
     // Global Default-Deny Safety Net
+    // Server-only Admin SDK collections (server_oauth_states,
+    // server_oauth_sessions) are intentionally denied to all clients.
     // ------------------------------------------------------------------
     match /{document=**} {
       allow read, write: if false;
@@ -276,6 +279,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
+          && incoming().revision >= existing().revision
           && (
             // Action: Save studio edits, subtitles, media metadata, or details
             incoming().diff(existing()).affectedKeys().hasOnly([
@@ -349,7 +353,8 @@ service cloud.firestore {
           && incoming().progress == 0
           && incoming().attempts == 0
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/projects/$(incoming().projectId));
 
         allow update: if isValidProcessingJob(incoming(), userId)
           && isValidId(userId)
@@ -374,6 +379,7 @@ service cloud.firestore {
             (
               existing().status == 'running'
               && incoming().status in ['completed', 'failed']
+              && (incoming().status != 'completed' || incoming().progress == 100)
               && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'errorMessage', 'updatedAt'])
             )
             ||

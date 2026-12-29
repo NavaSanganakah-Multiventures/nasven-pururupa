@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import {
   STATE_COOKIE_NAME,
-  createOAuthState,
+  createOAuthStateAsync,
   generatePkcePair,
   getNasvenOidcConfig,
   getRedirectUri,
 } from '@/lib/oauth';
+import { redactSecrets } from '@/lib/redact';
 
 export async function GET() {
   const cfg = getNasvenOidcConfig();
@@ -17,7 +18,25 @@ export async function GET() {
   }
 
   const { codeVerifier, codeChallenge } = generatePkcePair();
-  const { state, nonce } = createOAuthState(codeVerifier);
+  let state: string;
+  let nonce: string;
+  try {
+    const created = await createOAuthStateAsync(codeVerifier);
+    state = created.state;
+    nonce = created.nonce;
+  } catch (err) {
+    return NextResponse.json(
+      {
+        configured: true,
+        error: redactSecrets(
+          err instanceof Error
+            ? `OAuth state सहेजने में त्रुटि हुई: ${err.message}`
+            : 'OAuth state सहेजने में त्रुटि हुई।'
+        ),
+      },
+      { status: 503 }
+    );
+  }
   const redirectUri = getRedirectUri('/auth/callback');
 
   const params = new URLSearchParams({

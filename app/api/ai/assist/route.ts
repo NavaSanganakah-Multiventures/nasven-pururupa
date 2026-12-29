@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireAuthenticatedSession } from '@/lib/auth-guard';
+import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
 import { getGeminiClient } from '@/lib/gemini-server';
 import { redactSecrets } from '@/lib/redact';
 
@@ -18,7 +18,7 @@ const TASK_INSTRUCTIONS: Record<z.infer<typeof assistSchema>['task'], string> = 
 };
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuthenticatedSession(req);
+  const auth = await requireAuthenticatedSessionAsync(req);
   if (!auth.ok) return auth.response;
 
   try {

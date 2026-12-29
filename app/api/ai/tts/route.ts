@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireAuthenticatedSession } from '@/lib/auth-guard';
+import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
 import { getGeminiAudioClient } from '@/lib/gemini-server';
 import { redactSecrets } from '@/lib/redact';
 
@@ -15,7 +15,7 @@ const ttsSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuthenticatedSession(req);
+  const auth = await requireAuthenticatedSessionAsync(req);
   if (!auth.ok) return auth.response;
 
   try {

@@ -7,8 +7,8 @@
 
 runConfig:
   minInstances: 0
-  # Keep maxInstances at 1 until lib/oauth.ts pending OAuth state/sessions move off in-memory Maps
-  maxInstances: 1
+  # Dynamic Admin SDK Firestore session store (lib/oauth.ts) enables multi-instance while keeping cost bounded at max 2
+  maxInstances: 2
   concurrency: 40
   cpu: 1
   memoryMiB: 512

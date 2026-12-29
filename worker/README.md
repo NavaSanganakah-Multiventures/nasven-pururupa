@@ -16,7 +16,7 @@ docker compose up -d --build
 ```bash
 gcloud run deploy nasven-pururupa-worker \
   --source ./worker \
-  --region asia-southeast1 \
+  --region asia-south1 \
   --project nasven-pururupa \
   --no-allow-unauthenticated \
   --min-instances 0 \
@@ -25,19 +25,27 @@ gcloud run deploy nasven-pururupa-worker \
   --memory 2Gi \
   --timeout 300
 ```
-*(हमेशा warm रखने के लिए `--min-instances 1` कर सकते हैं — बिना सर्वर मैनेजमेंट के लगातार चालू रहेगा, पर न्यूनतम निष्क्रिय शुल्क लगेगा।)*
+*(डिफ़ॉल्ट `--min-instances 0` रखने पर जब कोई अनुरोध नहीं चल रहा हो तो निष्क्रिय लागत **₹0** होती है; पहली कॉल पर कोल्ड स्टार्ट लग सकता है। हमेशा warm रखने के लिए `--min-instances 1` कर सकते हैं — बिना सर्वर मैनेजमेंट के लगातार चालू रहेगा, पर न्यूनतम निष्क्रिय शुल्क लगेगा।)*
+
+## Cloud Run सीमाएँ और क्षेत्र (Region) मूल्य-निर्धारण नोट
+- **HTTP/1 अनुरोध सीमा (32 MiB):** Cloud Run पर HTTP/1 अनुरोध पेलोड की अधिकतम सीमा **32 MiB** है। इसलिए `/extract` पर सीधा multipart अपलोड **30 MiB** (`MAX_DIRECT_UPLOAD_BYTES = 30 * 1024 * 1024`) पर सीमित है ताकि हेडर ओवरहेड के लिए सुरक्षित मार्जिन रहे। 30–50 MB की फ़ाइलें Phase 2 में Firebase Storage (`storage_path`) से सीधे प्रोसेस होंगी।
+- **अनुरोध टाइमआउट:** डिफ़ॉल्ट **5 मिनट (300 सेकंड)**, और Cloud Run सेवाओं के लिए अधिकतम **60 मिनट (3600 सेकंड)** तक कॉन्फ़िगर किया जा सकता है।
+- **Tier 1 बनाम Tier 2 Free Tier:** Google Cloud Run का मासिक Free Tier छूट (180,000 vCPU-सेकंड, 360,000 GiB-सेकंड, 2M अनुरोध; request-based billing) **Tier 1** मूल्य के आधार पर खर्च-आधारित छूट के रूप में लागू होता है। `asia-south1` (मुंबई) और `us-central1` **Tier 1** क्षेत्र हैं, जबकि **`asia-southeast1` (सिंगापुर)** और `asia-south2` (दिल्ली) **Tier 2** क्षेत्र हैं — इसलिए `asia-southeast1` में समान Free Tier छूट से कम vCPU/GiB-सेकंड कवर होते हैं।
+- **निष्क्रिय लागत:** `--min-instances 0` (request-based billing) के साथ कोई ट्रैफ़िक न होने पर **₹0** निष्क्रिय शुल्क।
 
 ## समर्थित एंडपॉइंट्स
 - `GET /health` — सर्वर व `ffmpeg`/`ffprobe` स्थिति जाँच।
-- `GET /capabilities` — वास्तविक व Phase 2 क्षमताओं की सूची।
-- `POST /extract` — multipart फ़ाइल से संरचित JSON (`kind`, `metadata`, `text`, `chunks`, `ready_for_agent`) निकालता है:
-  - **वीडियो / ऑडियो:** `ffprobe` मेटाडेटा (`mp4`, `mov`, `webm`, `mp3`, `wav`, `m4a`, `ogg`, `flac`)
+- `GET /capabilities` — वास्तविक व Phase 2 क्षमताओं की सूची (`max_direct_upload_bytes` और `cloud_run_http1_limit_note` सहित)।
+- `POST /extract` — 30 MiB तक की multipart फ़ाइल से संरचित JSON (`kind`, `metadata`, `text`, `chunks`, `ready_for_agent`) निकालता है:
+  - **वीडियो / ऑडियो:** `ffprobe` मेटाडेटा (`mp4`, `mov`, `webm`, `mp3`, `wav`, `m4a`, `ogg`, `flac`) तथा भविष्य की STT पाइपलाइन के लिए सुरक्षित `extract_audio_snippet_wav` हेल्पर (`-ac 1 -ar 16000`, अधिकतम 60s, `shell=False`)
   - **इमेज:** आकार, प्रारूप व मोड (`png`, `jpg`, `webp`, `gif`, `tiff`)
   - **PDF:** पृष्ठ संख्या व टेक्स्ट (`pypdf`)
   - **दस्तावेज़:** `.docx`, `.txt`, `.md`, `.csv`, `.json`, `.srt`, `.vtt`
-- `POST /jobs/dispatch` — जॉब सत्यापन (`users/<owner_id>/` पथ जाँच, `voice_clone` के लिए अनिवार्य सहमति और `PURURUPA_ENABLE_PAID_WORKER_MODELS=false` लागत गेट)।
+- `POST /jobs/dispatch` — जॉब सत्यापन (`users/<owner_id>/` पथ जाँच व `..` ट्रैवरसल अवरोध, `voice_clone` के लिए अनिवार्य सहमति और `PURURUPA_ENABLE_PAID_WORKER_MODELS=false` लागत गेट)।
 
 ## यूनिट टेस्ट चलाएँ
 ```bash
-python3 -m unittest discover -s worker -p 'test_*.py' -v
+python3 -m py_compile worker/*.py
+PYTHONPATH=worker python3 -m unittest discover -s worker -p 'test_*.py' -v
 ```
+*(HTTP `TestClient` टेस्ट `fastapi` + `httpx` उपलब्ध होने पर चलते हैं; केवल stdlib वाले CI में `test_api.py` सुरक्षित रूप से स्किप हो जाता है और `test_extractors.py` चलता है।)*

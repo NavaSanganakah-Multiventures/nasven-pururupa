@@ -3,13 +3,13 @@ import {
   SESSION_COOKIE_NAME,
   getNasvenOidcConfig,
   getRedirectUri,
-  getSession,
+  getSessionAsync,
 } from '@/lib/oauth';
 
 export async function GET(request: NextRequest) {
   const cfg = getNasvenOidcConfig();
   const sid = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const session = getSession(sid);
+  const session = await getSessionAsync(sid);
 
   let issuerHost: string | null = null;
   if (cfg.ok) {

@@ -3,11 +3,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
-  consumeOAuthState,
+  consumeOAuthStateAsync,
   getNasvenOidcConfig,
   getRedirectUri,
   renderOAuthCallbackHtml,
-  saveSession,
+  saveSessionAsync,
   type NasvenOidcUser,
 } from '@/lib/oauth';
 import { redactSecrets } from '@/lib/redact';
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const stateResult = consumeOAuthState(state, stateNonce);
+  const stateResult = await consumeOAuthStateAsync(state, stateNonce);
   if (!stateResult.ok) {
     return clearStateCookie(
       new NextResponse(
@@ -122,7 +122,7 @@ export async function GET(request: NextRequest) {
     };
 
     const sessionId = crypto.randomBytes(32).toString('hex');
-    saveSession(sessionId, {
+    await saveSessionAsync(sessionId, {
       accessToken: tokenData.access_token,
       idToken: tokenData.id_token,
       user,

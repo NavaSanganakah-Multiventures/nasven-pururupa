@@ -10,6 +10,8 @@ import {
   LogOut,
   Moon,
   Plus,
+  ScanText,
+  Search,
   Shield,
   Sun,
   X,
@@ -38,7 +40,9 @@ import type {
 } from '@/lib/types';
 import { AccountDocsView } from './AccountDocsView';
 import { AIToolsView } from './AIToolsView';
+import { CommandPalette, type CommandPaletteAction } from './CommandPalette';
 import { DashboardView } from './DashboardView';
+import { ExtractionView } from './ExtractionView';
 import { FirestoreErrorBoundary } from './FirestoreErrorBoundary';
 import { JobsView } from './JobsView';
 import { LoginGateView } from './LoginGateView';
@@ -46,7 +50,7 @@ import { NasvenAuthProvider, useNasvenAuth } from './NasvenAuthProvider';
 import { OfflineIndicator } from './OfflineIndicator';
 import { StudioView } from './StudioView';
 
-type ViewId = 'dashboard' | 'studio' | 'ai' | 'jobs' | 'account';
+type ViewId = 'dashboard' | 'extract' | 'studio' | 'ai' | 'jobs' | 'account';
 const emptySubscribe = () => () => {};
 
 function PururupaAppInner() {
@@ -90,6 +94,7 @@ function PururupaAppInner() {
   const [newDesc, setNewDesc] = useState('');
   const [newRatio, setNewRatio] = useState<AspectRatio>('16:9');
   const [newError, setNewError] = useState('');
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   // Toast feedback
   const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'error' } | null>(null);
@@ -198,6 +203,20 @@ function PururupaAppInner() {
     return () => {
       cancelled = true;
     };
+  }, [nasvenSub]);
+
+  // Global Ctrl/Cmd + K shortcut for the Command Palette (authenticated only)
+  useEffect(() => {
+    if (!nasvenSub) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [nasvenSub]);
 
   const handlePushToCloud = useCallback(async () => {
@@ -560,10 +579,123 @@ function PururupaAppInner() {
 
   const navItems: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
     { id: 'dashboard', label: t(locale, 'navDashboard'), icon: Home },
+    { id: 'extract', label: t(locale, 'navExtract'), icon: ScanText },
     { id: 'studio', label: t(locale, 'navStudio'), icon: Film },
     { id: 'ai', label: t(locale, 'navAI'), icon: FileAudio },
     { id: 'jobs', label: t(locale, 'navJobs'), icon: ListChecks },
     { id: 'account', label: t(locale, 'navAccount'), icon: Shield },
+  ];
+
+  const commandActions: CommandPaletteAction[] = [
+    {
+      id: 'nav-dashboard',
+      group: 'navigate',
+      labelHi: 'डैशबोर्ड खोलें',
+      labelEn: 'Open Dashboard',
+      hintHi: 'होम व प्रोजेक्ट लाइब्रेरी',
+      hintEn: 'Home & project library',
+      keywords: ['home', 'dashboard', 'होम', 'डैशबोर्ड', 'projects', 'प्रोजेक्ट'],
+      icon: Home,
+      onSelect: () => setView('dashboard'),
+    },
+    {
+      id: 'nav-extract',
+      group: 'navigate',
+      labelHi: 'मल्टी-फ़ॉर्मेट एक्सट्रैक्शन हब',
+      labelEn: 'Multi-Format Extraction Hub',
+      hintHi: 'PDF, DOCX, TXT, छवि, ऑडियो व वीडियो',
+      hintEn: 'PDF, DOCX, TXT, image, audio & video',
+      keywords: ['extract', 'pdf', 'docx', 'csv', 'json', 'srt', 'vtt', 'एक्सट्रैक्ट', 'निकालें', 'एक स्रोत'],
+      icon: ScanText,
+      onSelect: () => setView('extract'),
+    },
+    {
+      id: 'nav-studio',
+      group: 'navigate',
+      labelHi: 'संपादन स्टूडियो खोलें',
+      labelEn: 'Open Studio',
+      hintHi: 'क्रॉप, फ़िल्टर, ट्रिम व सबटाइटल',
+      hintEn: 'Crop, filters, trim & subtitles',
+      keywords: ['studio', 'edit', 'video', 'subtitle', 'स्टूडियो', 'संपादन', 'सबटाइटल', 'वीडियो'],
+      icon: Film,
+      onSelect: () => setView('studio'),
+    },
+    {
+      id: 'nav-ai',
+      group: 'navigate',
+      labelHi: 'AI टूल्स व वॉइसओवर',
+      labelEn: 'AI Tools & Voiceover',
+      hintHi: 'स्क्रिप्ट, TTS व ट्रांसक्रिप्शन',
+      hintEn: 'Script assist, TTS & transcription',
+      keywords: ['ai', 'tts', 'voice', 'transcribe', 'वॉइसओवर', 'स्क्रिप्ट', 'ट्रांसक्रिप्शन'],
+      icon: FileAudio,
+      onSelect: () => setView('ai'),
+    },
+    {
+      id: 'nav-jobs',
+      group: 'navigate',
+      labelHi: 'कार्य कतार देखें',
+      labelEn: 'Open Processing Queue',
+      hintHi: 'प्रोसेसिंग व निर्यात इतिहास',
+      hintEn: 'Processing & export history',
+      keywords: ['jobs', 'queue', 'history', 'कतार', 'जॉब्स', 'निर्यात'],
+      icon: ListChecks,
+      onSelect: () => setView('jobs'),
+    },
+    {
+      id: 'nav-account',
+      group: 'navigate',
+      labelHi: 'खाता, सहमति व नियम',
+      labelEn: 'Account, Consent & Docs',
+      hintHi: 'सुरक्षा, लागत व लाइसेंस',
+      hintEn: 'Security, costs & license',
+      keywords: ['account', 'docs', 'rules', 'privacy', 'खाता', 'नियम', 'लाइसेंस', 'सहमति'],
+      icon: Shield,
+      onSelect: () => setView('account'),
+    },
+    {
+      id: 'act-new-project',
+      group: 'action',
+      labelHi: 'नया प्रोजेक्ट बनाएँ',
+      labelEn: 'Create New Project',
+      keywords: ['new', 'create', 'project', 'नया', 'प्रोजेक्ट', 'बनाएँ'],
+      icon: Plus,
+      onSelect: () => openNewProjectDialog(),
+    },
+    {
+      id: 'act-toggle-theme',
+      group: 'action',
+      labelHi: theme === 'dark' ? 'लाइट थीम चालू करें' : 'डार्क थीम चालू करें',
+      labelEn: theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme',
+      keywords: ['theme', 'dark', 'light', 'mode', 'थीम', 'डार्क', 'लाइट'],
+      icon: theme === 'dark' ? Sun : Moon,
+      onSelect: () =>
+        setPreferences((p) => ({ ...p, theme: p.theme === 'dark' ? 'light' : 'dark' })),
+    },
+    {
+      id: 'act-toggle-locale',
+      group: 'action',
+      labelHi: 'भाषा English में बदलें',
+      labelEn: 'Switch language to Hindi (हिंदी)',
+      keywords: ['language', 'locale', 'hindi', 'english', 'भाषा', 'हिंदी'],
+      icon: Languages,
+      onSelect: () =>
+        setPreferences((p) => ({ ...p, locale: p.locale === 'hi' ? 'en' : 'hi' })),
+    },
+    {
+      id: 'act-signout',
+      group: 'action',
+      labelHi: 'साइन आउट करें',
+      labelEn: 'Sign Out',
+      keywords: ['sign out', 'logout', 'exit', 'साइन आउट', 'लॉग आउट'],
+      icon: LogOut,
+      onSelect: () => {
+        void signOutNasven().then(() => {
+          setPreferences((p) => ({ ...p, authMode: 'local' }));
+          notify(locale === 'hi' ? 'साइन आउट हो गए।' : 'Signed out.');
+        });
+      },
+    },
   ];
 
   if (!hydrated || !nasvenAuthReady) {
@@ -601,11 +733,11 @@ function PururupaAppInner() {
     <div className="min-h-screen flex flex-col bg-[#f6f7f9] dark:bg-[#0f1218] text-slate-900 dark:text-slate-100 pb-16 md:pb-0 transition-colors">
       {/* Strict 3-zone Top Bar Contract */}
       <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#131720]/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 sm:gap-6 px-3 sm:px-6">
           <button
             type="button"
             onClick={() => setView('dashboard')}
-            className="inline-flex items-center gap-2.5 text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/icon.svg" alt="" width={26} height={26} className="rounded-md shrink-0" />
@@ -614,7 +746,7 @@ function PururupaAppInner() {
 
           <nav
             aria-label={locale === 'hi' ? 'मुख्य नेविगेशन' : 'Main navigation'}
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-400"
+            className="hidden md:flex items-center gap-3.5 lg:gap-6 text-xs lg:text-sm font-medium text-slate-600 dark:text-slate-400"
           >
             {navItems.map((item) => {
               const active = view === item.id;
@@ -635,11 +767,23 @@ function PururupaAppInner() {
             })}
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label={t(locale, 'commandPaletteHint')}
+              title={`${t(locale, 'commandPaletteHint')} (Ctrl/Cmd + K)`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Search className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden xl:inline font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                Ctrl K
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => openNewProjectDialog()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-3.5 py-2 text-xs font-medium text-white dark:text-slate-950 hover:bg-[#162c49] dark:hover:bg-sky-400 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-medium text-white dark:text-slate-950 hover:bg-[#162c49] dark:hover:bg-sky-400 transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               {t(locale, 'newProject')}
@@ -654,10 +798,10 @@ function PururupaAppInner() {
               }}
               aria-label={locale === 'hi' ? 'साइन आउट' : 'Sign out'}
               title={nasvenUser.name}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-2 sm:px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden lg:inline">
+              <span className="hidden xl:inline">
                 {locale === 'hi' ? 'साइन आउट' : 'Sign out'}
               </span>
             </button>
@@ -692,8 +836,18 @@ function PururupaAppInner() {
                   onDeleteProject={handleDeleteProject}
                   onNewProject={openNewProjectDialog}
                   onLoadDemoProjects={handleLoadDemoProjects}
+                  onGoToExtract={() => setView('extract')}
                   onGoToAI={() => setView('ai')}
                   onGoToDocs={() => setView('account')}
+                />
+              )}
+
+              {view === 'extract' && (
+                <ExtractionView
+                  locale={locale}
+                  hasActiveProject={Boolean(activeProject)}
+                  onAppendSubtitles={handleAppendSubtitles}
+                  onGoToAI={() => setView('ai')}
                 />
               )}
 
@@ -748,6 +902,30 @@ function PururupaAppInner() {
                   onAddAudioAsset={handleAddAudioAsset}
                   onAppendSubtitles={handleAppendSubtitles}
                 />
+              )}
+
+              {view === 'ai' && !activeProject && (
+                <div className="mx-auto max-w-xl px-6 py-20 text-center space-y-4">
+                  <p className="text-base font-medium text-slate-900 dark:text-slate-100">
+                    {t(locale, 'emptyProjectsTitle')}
+                  </p>
+                  <div className="flex justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => openNewProjectDialog()}
+                      className="rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-4 py-2 text-sm font-medium text-white dark:text-slate-950"
+                    >
+                      {t(locale, 'createProject')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadDemoProjects}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium"
+                    >
+                      {t(locale, 'loadDemoProjects')}
+                    </button>
+                  </div>
+                </div>
               )}
 
               {view === 'jobs' && (
@@ -861,7 +1039,7 @@ function PururupaAppInner() {
         aria-label={locale === 'hi' ? 'मोबाइल नेविगेशन' : 'Mobile navigation'}
         className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131720]"
       >
-        <div className="grid grid-cols-5 h-14">
+        <div className="grid grid-cols-6 h-14">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
@@ -870,12 +1048,12 @@ function PururupaAppInner() {
                 key={item.id}
                 type="button"
                 onClick={() => setView(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[10px] leading-tight font-medium ${
                   active ? 'text-[#1e3a5f] dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                <span className="truncate max-w-[68px]">{item.label}</span>
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate max-w-[56px]">{item.label}</span>
               </button>
             );
           })}
@@ -1001,6 +1179,13 @@ function PururupaAppInner() {
           {toast.msg}
         </div>
       )}
+
+      <CommandPalette
+        open={paletteOpen}
+        locale={locale}
+        actions={commandActions}
+        onClose={() => setPaletteOpen(false)}
+      />
 
       <OfflineIndicator />
     </div>

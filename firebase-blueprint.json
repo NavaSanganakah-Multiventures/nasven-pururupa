@@ -107,7 +107,7 @@
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "kind": { "type": "string", "enum": ["export_image", "export_subtitles", "export_project", "ai_assist", "ai_tts", "ai_transcribe"] },
+        "kind": { "type": "string", "enum": ["export_image", "export_subtitles", "export_project", "ai_assist", "ai_tts", "ai_transcribe", "extract_content"] },
         "label": { "type": "string", "minLength": 1, "maxLength": 160 },
         "status": { "type": "string", "enum": ["queued", "running", "completed", "failed", "cancelled"] },
         "progress": { "type": "integer" },

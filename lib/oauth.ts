@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import { Timestamp } from 'firebase-admin/firestore';
+import { getAdminFirestore } from './firebase-admin-server';
+import { redactSecrets } from './redact';
 
 const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_PENDING_STATES = 1000;
@@ -7,6 +10,8 @@ const MAX_SESSIONS = 5000;
 
 export const STATE_COOKIE_NAME = 'oauth_state_nonce';
 export const SESSION_COOKIE_NAME = 'oauth_session';
+export const OAUTH_STATES_COLLECTION = 'server_oauth_states';
+export const OAUTH_SESSIONS_COLLECTION = 'server_oauth_sessions';
 
 export interface NasvenOidcUser {
   sub: string;
@@ -31,17 +36,48 @@ export interface NasvenOidcConfig {
   scopes: string;
 }
 
-interface PendingStateEntry {
+export interface PendingStateEntry {
   nonceHash: string;
   codeVerifier: string;
   expiresAt: number;
 }
 
-interface SessionEntry {
+export interface SessionEntry {
   accessToken: string;
   idToken?: string;
   user: NasvenOidcUser;
   expiresAt: number;
+}
+
+export interface OAuthStore {
+  saveState(state: string, entry: PendingStateEntry): Promise<void>;
+  consumeState(state: string): Promise<PendingStateEntry | null>;
+  saveSession(sessionId: string, entry: SessionEntry): Promise<void>;
+  getSession(sessionId: string): Promise<SessionEntry | null>;
+  deleteSession(sessionId: string): Promise<SessionEntry | null>;
+}
+
+export interface OAuthDocSnapshot {
+  exists: boolean;
+  data(): Record<string, unknown> | undefined;
+}
+
+export interface OAuthDocRef {
+  get(): Promise<OAuthDocSnapshot>;
+  set(data: Record<string, unknown>): Promise<unknown>;
+  delete(): Promise<unknown>;
+}
+
+export interface OAuthFirestoreLike<TDocRef extends OAuthDocRef = OAuthDocRef> {
+  collection(name: string): {
+    doc(id: string): TDocRef;
+  };
+  runTransaction<T>(
+    fn: (tx: {
+      get(docRef: TDocRef): Promise<OAuthDocSnapshot>;
+      delete(docRef: TDocRef): unknown;
+    }) => Promise<T>
+  ): Promise<T>;
 }
 
 const globalStore = globalThis as typeof globalThis & {
@@ -259,6 +295,302 @@ export function deleteSession(sessionId: string | undefined): SessionEntry | nul
   const entry = sessions.get(sessionId) ?? null;
   sessions.delete(sessionId);
   return entry;
+}
+
+function toEpochMs(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value && typeof value === 'object') {
+    const maybeTs = value as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+    if (typeof maybeTs.toMillis === 'function') {
+      const ms = maybeTs.toMillis();
+      if (Number.isFinite(ms)) return ms;
+    }
+    if (typeof maybeTs.seconds === 'number' && Number.isFinite(maybeTs.seconds)) {
+      const nanos =
+        typeof maybeTs.nanoseconds === 'number' && Number.isFinite(maybeTs.nanoseconds)
+          ? maybeTs.nanoseconds
+          : 0;
+      return maybeTs.seconds * 1000 + Math.floor(nanos / 1_000_000);
+    }
+  }
+  return 0;
+}
+
+function parsePendingState(data: Record<string, unknown> | undefined): PendingStateEntry | null {
+  if (!data) return null;
+  if (typeof data.nonceHash !== 'string' || typeof data.codeVerifier !== 'string') return null;
+  const expiresAt = toEpochMs(data.expiresAt);
+  if (!expiresAt) return null;
+  return {
+    nonceHash: data.nonceHash,
+    codeVerifier: data.codeVerifier,
+    expiresAt,
+  };
+}
+
+function parseSessionEntry(data: Record<string, unknown> | undefined): SessionEntry | null {
+  if (!data) return null;
+  if (typeof data.accessToken !== 'string' || !data.user || typeof data.user !== 'object') {
+    return null;
+  }
+  const u = data.user as Record<string, unknown>;
+  if (typeof u.sub !== 'string' || !u.sub) return null;
+  const expiresAt = toEpochMs(data.expiresAt);
+  if (!expiresAt) return null;
+
+  return {
+    accessToken: data.accessToken,
+    ...(typeof data.idToken === 'string' && data.idToken ? { idToken: data.idToken } : {}),
+    user: {
+      sub: u.sub,
+      name: typeof u.name === 'string' ? u.name : 'NASVEN उपयोगकर्ता',
+      email: typeof u.email === 'string' ? u.email : '',
+      emailVerified: Boolean(u.emailVerified),
+    },
+    expiresAt,
+  };
+}
+
+function verifyNonceHash(expectedHash: string, cookieNonce: string): boolean {
+  const expectedBuf = Buffer.from(expectedHash, 'utf8');
+  const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
+  return (
+    expectedBuf.length === actualBuf.length &&
+    crypto.timingSafeEqual(expectedBuf, actualBuf)
+  );
+}
+
+/**
+ * In-memory OAuthStore backed by process-local Maps (fallback for local dev and unit tests).
+ * Shares state/session Maps with the synchronous helpers.
+ */
+export const memoryOAuthStore: OAuthStore = {
+  async saveState(state, entry) {
+    const now = Date.now();
+    for (const [key, existing] of pendingStates.entries()) {
+      if (existing.expiresAt <= now) pendingStates.delete(key);
+    }
+    while (pendingStates.size >= MAX_PENDING_STATES) {
+      const oldestKey = pendingStates.keys().next().value;
+      if (!oldestKey) break;
+      pendingStates.delete(oldestKey);
+    }
+    pendingStates.set(state, entry);
+  },
+
+  async consumeState(state) {
+    const entry = pendingStates.get(state);
+    if (!entry) return null;
+    pendingStates.delete(state);
+    if (entry.expiresAt <= Date.now()) return null;
+    return entry;
+  },
+
+  async saveSession(sessionId, entry) {
+    const now = Date.now();
+    for (const [key, existing] of sessions.entries()) {
+      if (existing.expiresAt <= now) sessions.delete(key);
+    }
+    while (sessions.size >= MAX_SESSIONS) {
+      const oldestKey = sessions.keys().next().value;
+      if (!oldestKey) break;
+      sessions.delete(oldestKey);
+    }
+    sessions.set(sessionId, entry);
+  },
+
+  async getSession(sessionId) {
+    const entry = sessions.get(sessionId);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      sessions.delete(sessionId);
+      return null;
+    }
+    return entry;
+  },
+
+  async deleteSession(sessionId) {
+    const entry = sessions.get(sessionId) ?? null;
+    sessions.delete(sessionId);
+    if (!entry || entry.expiresAt <= Date.now()) return null;
+    return entry;
+  },
+};
+
+/**
+ * Firestore Admin SDK OAuthStore for multi-instance Cloud Run / App Hosting deployments.
+ * Uses SHA-256 hashes of `state` and `sessionId` as document IDs (never raw tokens) and
+ * atomic transactions to guarantee single-use OAuth state consumption.
+ */
+export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
+  db: OAuthFirestoreLike<TDocRef>
+): OAuthStore {
+  return {
+    async saveState(state, entry) {
+      const docRef = db.collection(OAUTH_STATES_COLLECTION).doc(sha256Hex(state));
+      try {
+        await docRef.set({
+          nonceHash: entry.nonceHash,
+          codeVerifier: entry.codeVerifier,
+          expiresAt: Timestamp.fromMillis(entry.expiresAt),
+        });
+      } catch (err) {
+        console.error(
+          'OAuth state save failed:',
+          redactSecrets(err instanceof Error ? err.message : String(err))
+        );
+        throw err;
+      }
+    },
+
+    async consumeState(state) {
+      const docRef = db.collection(OAUTH_STATES_COLLECTION).doc(sha256Hex(state));
+      try {
+        return await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          if (!snap.exists) return null;
+          // Single-use: always delete atomically inside the transaction, even if expired or malformed.
+          tx.delete(docRef);
+          const entry = parsePendingState(snap.data());
+          if (!entry || entry.expiresAt <= Date.now()) return null;
+          return entry;
+        });
+      } catch (err) {
+        console.error(
+          'OAuth state consume failed:',
+          redactSecrets(err instanceof Error ? err.message : String(err))
+        );
+        return null;
+      }
+    },
+
+    async saveSession(sessionId, entry) {
+      const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(sha256Hex(sessionId));
+      try {
+        const docPayload: Record<string, unknown> = {
+          accessToken: entry.accessToken,
+          user: entry.user,
+          expiresAt: Timestamp.fromMillis(entry.expiresAt),
+        };
+        if (entry.idToken) {
+          docPayload.idToken = entry.idToken;
+        }
+        await docRef.set(docPayload);
+      } catch (err) {
+        console.error(
+          'OAuth session save failed:',
+          redactSecrets(err instanceof Error ? err.message : String(err))
+        );
+        throw err;
+      }
+    },
+
+    async getSession(sessionId) {
+      const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(sha256Hex(sessionId));
+      try {
+        const snap = await docRef.get();
+        if (!snap.exists) return null;
+        const entry = parseSessionEntry(snap.data());
+        if (!entry || entry.expiresAt <= Date.now()) {
+          await docRef.delete().catch(() => {});
+          return null;
+        }
+        return entry;
+      } catch (err) {
+        console.error(
+          'OAuth session read failed:',
+          redactSecrets(err instanceof Error ? err.message : String(err))
+        );
+        return null;
+      }
+    },
+
+    async deleteSession(sessionId) {
+      const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(sha256Hex(sessionId));
+      try {
+        return await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          if (!snap.exists) return null;
+          tx.delete(docRef);
+          const entry = parseSessionEntry(snap.data());
+          if (!entry || entry.expiresAt <= Date.now()) return null;
+          return entry;
+        });
+      } catch (err) {
+        console.error(
+          'OAuth session delete failed:',
+          redactSecrets(err instanceof Error ? err.message : String(err))
+        );
+        return null;
+      }
+    },
+  };
+}
+
+function resolveOAuthStore(override?: OAuthStore): OAuthStore {
+  if (override) return override;
+  const admin = getAdminFirestore();
+  if (admin.ok) {
+    return createFirestoreOAuthStore(admin.db);
+  }
+  return memoryOAuthStore;
+}
+
+export async function createOAuthStateAsync(
+  codeVerifier: string,
+  store?: OAuthStore
+): Promise<{ state: string; nonce: string }> {
+  const state = crypto.randomBytes(32).toString('hex');
+  const nonce = crypto.randomBytes(32).toString('hex');
+  await resolveOAuthStore(store).saveState(state, {
+    nonceHash: sha256Hex(nonce),
+    codeVerifier,
+    expiresAt: Date.now() + STATE_TTL_MS,
+  });
+  return { state, nonce };
+}
+
+export async function consumeOAuthStateAsync(
+  incomingState: string | undefined,
+  cookieNonce: string | undefined,
+  store?: OAuthStore
+): Promise<{ ok: true; codeVerifier: string } | { ok: false }> {
+  if (!incomingState || !cookieNonce) return { ok: false };
+  const entry = await resolveOAuthStore(store).consumeState(incomingState);
+  if (!entry || entry.expiresAt <= Date.now()) return { ok: false };
+  if (!verifyNonceHash(entry.nonceHash, cookieNonce)) return { ok: false };
+  return { ok: true, codeVerifier: entry.codeVerifier };
+}
+
+export async function saveSessionAsync(
+  sessionId: string,
+  payload: { accessToken: string; idToken?: string; user: NasvenOidcUser },
+  store?: OAuthStore
+): Promise<void> {
+  await resolveOAuthStore(store).saveSession(sessionId, {
+    accessToken: payload.accessToken,
+    ...(payload.idToken ? { idToken: payload.idToken } : {}),
+    user: payload.user,
+    expiresAt: Date.now() + SESSION_TTL_MS,
+  });
+}
+
+export async function getSessionAsync(
+  sessionId: string | undefined,
+  store?: OAuthStore
+): Promise<SessionEntry | null> {
+  if (!sessionId) return null;
+  const entry = await resolveOAuthStore(store).getSession(sessionId);
+  if (!entry || entry.expiresAt <= Date.now()) return null;
+  return entry;
+}
+
+export async function deleteSessionAsync(
+  sessionId: string | undefined,
+  store?: OAuthStore
+): Promise<SessionEntry | null> {
+  if (!sessionId) return null;
+  return resolveOAuthStore(store).deleteSession(sessionId);
 }
 
 export function renderOAuthCallbackHtml(success: boolean, errorMessage?: string): string {

@@ -22,7 +22,12 @@ from typing import Literal, Optional
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from extractors import MAX_EXTRACT_BYTES, extract_content
+from extractors import (
+    DIRECT_UPLOAD_LIMIT_ERROR,
+    MAX_DIRECT_UPLOAD_BYTES,
+    MAX_STORAGE_EXTRACT_BYTES,
+    extract_content,
+)
 
 app = FastAPI(
     title="NASVEN Pururupa Media & Extraction Worker",
@@ -69,7 +74,14 @@ def capabilities() -> dict[str, object]:
     return {
         "ffmpeg_available": shutil.which("ffmpeg") is not None,
         "ffprobe_available": shutil.which("ffprobe") is not None,
-        "max_extract_bytes": MAX_EXTRACT_BYTES,
+        "max_direct_upload_bytes": MAX_DIRECT_UPLOAD_BYTES,
+        "max_extract_bytes": MAX_DIRECT_UPLOAD_BYTES,
+        "max_storage_extract_bytes_phase2": MAX_STORAGE_EXTRACT_BYTES,
+        "cloud_run_http1_limit_note": (
+            "Google Cloud Run की HTTP/1 अनुरोध सीमा 32 MiB है; इसलिए सीधा multipart "
+            "अपलोड 30 MiB पर सीमित है। 30–50 MB की फ़ाइलें Phase 2 में Firebase Storage "
+            "(storage_path) के माध्यम से प्रोसेस होंगी।"
+        ),
         "capabilities": [
             {
                 "id": "extract_content",
@@ -101,11 +113,11 @@ def capabilities() -> dict[str, object]:
 @app.post("/extract")
 async def extract_upload(file: UploadFile = File(...)) -> dict[str, object]:
     """Extracts structured metadata, text, and AI-agent-ready chunks from any supported file."""
-    data = await file.read(MAX_EXTRACT_BYTES + 1)
-    if len(data) > MAX_EXTRACT_BYTES:
+    data = await file.read(MAX_DIRECT_UPLOAD_BYTES + 1)
+    if len(data) > MAX_DIRECT_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
-            detail="फ़ाइल का आकार 50 MB की सीमा से अधिक है।",
+            detail=DIRECT_UPLOAD_LIMIT_ERROR,
         )
     try:
         return extract_content(
@@ -120,8 +132,9 @@ async def extract_upload(file: UploadFile = File(...)) -> dict[str, object]:
 @app.post("/jobs/dispatch")
 def dispatch_job(job: MediaJobRequest) -> dict[str, object]:
     """Validates job request and enforces consent & cost gates before execution."""
-    if job.input_storage_path and not job.input_storage_path.startswith(
-        f"users/{job.owner_id}/"
+    if job.input_storage_path and (
+        not job.input_storage_path.startswith(f"users/{job.owner_id}/")
+        or ".." in job.input_storage_path.split("/")
     ):
         raise HTTPException(
             status_code=403,

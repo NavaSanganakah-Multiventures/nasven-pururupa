@@ -21,7 +21,14 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-MAX_EXTRACT_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_DIRECT_UPLOAD_BYTES = 30 * 1024 * 1024  # 30 MiB (safe margin under Cloud Run 32 MiB HTTP/1 limit)
+MAX_EXTRACT_BYTES = MAX_DIRECT_UPLOAD_BYTES
+MAX_STORAGE_EXTRACT_BYTES = 50 * 1024 * 1024  # 50 MiB ceiling for Phase 2 Firebase Storage (storage_path)
+MAX_AUDIO_SNIPPET_SECONDS = 60
+DIRECT_UPLOAD_LIMIT_ERROR = (
+    "सीधे HTTP/1 अपलोड की सीमा 30 MiB है (Cloud Run 32 MiB HTTP/1 सीमा के कारण)। "
+    "30–50 MB की फ़ाइलों के लिए Phase 2 में Firebase Storage (storage_path) का उपयोग होगा।"
+)
 MAX_TEXT_CHARS = 100_000
 CHUNK_SIZE_CHARS = 1_200
 CHUNK_OVERLAP_CHARS = 150
@@ -133,6 +140,82 @@ def _probe_media_metadata(file_path: str) -> dict[str, Any]:
     return result
 
 
+def extract_audio_snippet_wav(
+    video_bytes: bytes,
+    suffix: str = ".mp4",
+    max_seconds: int = MAX_AUDIO_SNIPPET_SECONDS,
+) -> bytes | None:
+    """Extracts a bounded mono 16 kHz WAV audio snippet via ffmpeg (safe list args).
+
+    Returns None gracefully when video_bytes is empty, ffmpeg is unavailable,
+    conversion fails, or conversion exceeds the 30-second timeout.
+    Raises ValueError if video_bytes exceeds MAX_DIRECT_UPLOAD_BYTES (30 MiB).
+    """
+    if not video_bytes:
+        return None
+    if len(video_bytes) > MAX_DIRECT_UPLOAD_BYTES:
+        raise ValueError(DIRECT_UPLOAD_LIMIT_ERROR)
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+
+    normalized_suffix = suffix.lower() if suffix else ".mp4"
+    if not normalized_suffix.startswith("."):
+        normalized_suffix = f".{normalized_suffix}"
+    if (
+        normalized_suffix not in VIDEO_EXTENSIONS
+        and normalized_suffix not in AUDIO_EXTENSIONS
+    ):
+        normalized_suffix = ".mp4"
+
+    safe_seconds = min(max(int(max_seconds), 1), MAX_AUDIO_SNIPPET_SECONDS)
+    in_path = ""
+    out_path = ""
+    try:
+        with tempfile.NamedTemporaryFile(suffix=normalized_suffix, delete=False) as tmp_in:
+            tmp_in.write(video_bytes)
+            in_path = tmp_in.name
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_out:
+            out_path = tmp_out.name
+
+        cmd = [
+            ffmpeg,
+            "-y",
+            "-i",
+            in_path,
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-t",
+            str(safe_seconds),
+            out_path,
+        ]
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            timeout=30,
+            check=False,
+            shell=False,
+        )
+        if (
+            proc.returncode != 0
+            or not os.path.exists(out_path)
+            or os.path.getsize(out_path) == 0
+        ):
+            return None
+        with open(out_path, "rb") as f:
+            return f.read()
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    finally:
+        for path in (in_path, out_path):
+            if path and os.path.exists(path):
+                os.remove(path)
+
+
 def extract_content(
     data: bytes,
     filename: str,
@@ -141,8 +224,8 @@ def extract_content(
     """Extracts structured metadata, text, and AI-ready chunks from uploaded bytes."""
     if len(data) <= 0:
         raise ValueError("फ़ाइल खाली है।")
-    if len(data) > MAX_EXTRACT_BYTES:
-        raise ValueError("फ़ाइल का आकार 50 MB की सीमा से अधिक है।")
+    if len(data) > MAX_DIRECT_UPLOAD_BYTES:
+        raise ValueError(DIRECT_UPLOAD_LIMIT_ERROR)
 
     kind = detect_kind(filename, content_type)
     if kind == "unsupported":

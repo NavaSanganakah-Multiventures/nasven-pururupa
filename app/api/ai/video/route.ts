@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuthenticatedSession } from '@/lib/auth-guard';
+import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
 
 export async function POST(req: NextRequest) {
-  const auth = requireAuthenticatedSession(req);
+  const auth = await requireAuthenticatedSessionAsync(req);
   if (!auth.ok) return auth.response;
 
   return NextResponse.json(
