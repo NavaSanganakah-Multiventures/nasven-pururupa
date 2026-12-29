@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  Database,
   FileAudio,
   Film,
   Home,
@@ -17,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { createRepository, createStarterProjects } from '@/lib/adapters/storage-adapter';
+import { createRepository } from '@/lib/adapters/storage-adapter';
 import {
   createDefaultPreferences,
   exportAccountDataJson,
@@ -32,6 +33,7 @@ import {
 } from '@/lib/jobs';
 import type {
   AspectRatio,
+  ConsentEvent,
   MediaAsset,
   ProcessingJob,
   Project,
@@ -73,20 +75,22 @@ function PururupaAppInner() {
     () => false
   );
   const [view, setView] = useState<ViewId>('dashboard');
-  const [projects, setProjects] = useState<Project[]>(() => repo.loadProjects());
-  const [activeProjectId, setActiveProjectId] = useState<string>(
-    () => repo.loadProjects()[0]?.id ?? ''
-  );
-  const [jobs, setJobs] = useState<ProcessingJob[]>(() => repo.loadJobs());
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string>('');
+  const [jobs, setJobs] = useState<ProcessingJob[]>([]);
   const [preferences, setPreferences] = useState<UserPreferences>(() =>
-    repo.loadPreferences()
+    createDefaultPreferences()
   );
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('saved');
 
-  // Track created object URLs for clean lifecycle revocation on unmount only
+  // Track created object URLs, timers, and latest state refs for deterministic sync
   const createdUrlsRef = useRef<string[]>([]);
   const mediaHydratedRef = useRef(false);
-  const initialProjectsRef = useRef(projects);
+  const projectSyncTimersRef = useRef<Map<string, number>>(new Map());
+  const newDialogRef = useRef<HTMLDialogElement | null>(null);
+  const inFlightSyncsRef = useRef(0);
+  const projectsRef = useRef<Project[]>(projects);
+  const jobsRef = useRef<ProcessingJob[]>(jobs);
 
   // New project dialog
   const [showNewDialog, setShowNewDialog] = useState(false);
@@ -107,11 +111,23 @@ function PururupaAppInner() {
     reason: string | null;
     syncReady: boolean;
   } | null>(null);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [dbLoading, setDbLoading] = useState(false);
   const [dbSyncing, setDbSyncing] = useState(false);
+  const [dbError, setDbError] = useState<string | null>(null);
   const [lastDbSyncAt, setLastDbSyncAt] = useState<string | null>(null);
 
+  const isDbSyncReady = Boolean(dbStatus?.syncReady);
   const locale = preferences.locale;
   const theme = preferences.theme;
+
+  useEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
+
+  useEffect(() => {
+    jobsRef.current = jobs;
+  }, [jobs]);
 
   const notify = useCallback((msg: string, tone: 'info' | 'error' = 'info') => {
     setToast({ msg, tone });
@@ -127,83 +143,247 @@ function PururupaAppInner() {
     document.documentElement.lang = locale;
   }, [hydrated, theme, locale]);
 
-  // Restore IndexedDB blobs once on client boot
+  // Release all created object URLs and pending timers when the root app unmounts
   useEffect(() => {
-    if (!hydrated || mediaHydratedRef.current) return;
-    mediaHydratedRef.current = true;
-    let cancelled = false;
-
-    const snapshot = initialProjectsRef.current;
-    const needsHydration = snapshot.some((p) =>
-      p.media.some((m) => m.localBlobKey && !m.url)
-    );
-    if (needsHydration) {
-      repo.hydrateProjectMedia(snapshot).then(({ projects: restored, createdObjectUrls }) => {
-        if (cancelled) {
-          createdObjectUrls.forEach((u) => URL.revokeObjectURL(u));
-          return;
-        }
-        createdUrlsRef.current.push(...createdObjectUrls);
-        setProjects(restored);
-      });
-    }
-
+    const timers = projectSyncTimersRef.current;
     return () => {
-      cancelled = true;
-    };
-  }, [hydrated, repo]);
-
-  // Release all created object URLs when the root app unmounts
-  useEffect(() => {
-    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
       createdUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
       createdUrlsRef.current = [];
     };
   }, []);
 
-  // Debounced autosave for projects
+  // Keep native <dialog> synchronized with showNewDialog state
   useEffect(() => {
-    if (!hydrated) return;
+    const dialog = newDialogRef.current;
+    if (!dialog) return;
+    if (showNewDialog && !dialog.open) {
+      dialog.showModal();
+    } else if (!showNewDialog && dialog.open) {
+      dialog.close();
+    }
+  }, [showNewDialog]);
+
+  // Helper: persist a single action to real Firestore via Admin SDK bridge (safe under concurrency)
+  const postDbSync = useCallback(
+    async (payload: Record<string, unknown>, options?: { silent?: boolean }): Promise<boolean> => {
+      if (!isDbSyncReady) return false;
+      inFlightSyncsRef.current += 1;
+      setSaveState('saving');
+      setDbSyncing(true);
+      try {
+        const res = await fetch('/api/db/sync', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string; syncedAt?: string };
+        if (!res.ok) {
+          const errText =
+            res.status === 403
+              ? locale === 'hi'
+                ? 'सहेजा नहीं जा सका (HTTP 403: APP_URL डोमेन मिलान आवश्यक)।'
+                : 'Save blocked (HTTP 403: APP_URL origin mismatch).'
+              : data.error ||
+                (locale === 'hi' ? 'Firestore में डेटा सहेजा नहीं जा सका।' : 'Could not save to Firestore.');
+          setDbError(errText);
+          if (!options?.silent) notify(errText, 'error');
+          return false;
+        }
+        setLastDbSyncAt(data.syncedAt || new Date().toISOString());
+        if (inFlightSyncsRef.current <= 1) {
+          setDbError(null);
+          setSaveState('saved');
+        }
+        return true;
+      } catch {
+        const errText =
+          locale === 'hi'
+            ? 'Firestore सर्वर से संपर्क नहीं हो सका।'
+            : 'Could not reach the Firestore sync API.';
+        setDbError(errText);
+        if (!options?.silent) notify(errText, 'error');
+        return false;
+      } finally {
+        inFlightSyncsRef.current = Math.max(0, inFlightSyncsRef.current - 1);
+        setDbSyncing(inFlightSyncsRef.current > 0);
+      }
+    },
+    [isDbSyncReady, locale, notify]
+  );
+
+  const hydrateProjectsWithLocalBlobs = useCallback(
+    async (incoming: Project[]) => {
+      const needsHydration = incoming.some((p) => p.media.some((m) => m.localBlobKey && !m.url));
+      if (!needsHydration) return incoming;
+      const { projects: restored, createdObjectUrls } = await repo.hydrateProjectMedia(incoming);
+      createdUrlsRef.current.push(...createdObjectUrls);
+      return restored;
+    },
+    [repo]
+  );
+
+  const applyCloudSnapshot = useCallback(
+    async (data: {
+      syncedAt?: string;
+      preferences?: Partial<UserPreferences> | null;
+      projects?: Project[];
+      jobs?: ProcessingJob[];
+      consentHistory?: ConsentEvent[];
+    }) => {
+      if (data.preferences || Array.isArray(data.consentHistory)) {
+        setPreferences((prev) => ({
+          ...prev,
+          displayName: data.preferences?.displayName ?? prev.displayName,
+          locale: data.preferences?.locale ?? prev.locale,
+          theme: data.preferences?.theme ?? prev.theme,
+          marketingConsent: data.preferences?.marketingConsent ?? prev.marketingConsent,
+          consentVersion: data.preferences?.consentVersion ?? prev.consentVersion,
+          consentUpdatedAt: data.preferences?.consentUpdatedAt ?? prev.consentUpdatedAt,
+          aiRightsConfirmed: data.preferences?.aiRightsConfirmed ?? prev.aiRightsConfirmed,
+          authMode: 'official-nasven-oidc',
+          consentHistory: Array.isArray(data.consentHistory)
+            ? data.consentHistory
+            : prev.consentHistory,
+        }));
+      }
+      if (Array.isArray(data.projects)) {
+        const realProjects = data.projects.filter((p) => !p?.isDemo);
+        const restored = await hydrateProjectsWithLocalBlobs(realProjects);
+        projectsRef.current = restored;
+        setProjects(restored);
+        setActiveProjectId((curr) =>
+          restored.some((p) => p.id === curr) ? curr : (restored[0]?.id ?? '')
+        );
+      }
+      if (Array.isArray(data.jobs)) {
+        jobsRef.current = data.jobs;
+        setJobs(data.jobs);
+      }
+      setLastDbSyncAt(data.syncedAt || new Date().toISOString());
+      setDbError(null);
+    },
+    [hydrateProjectsWithLocalBlobs]
+  );
+
+  // Debounced local cache mirror — gated behind workspaceReady so initial empty state never overwrites saved data
+  useEffect(() => {
+    if (!hydrated || !workspaceReady) return;
     const timer = window.setTimeout(() => {
       repo.saveProjects(projects);
-      setSaveState('saved');
+      if (!isDbSyncReady) setSaveState('saved');
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [hydrated, projects, repo]);
+  }, [isDbSyncReady, hydrated, workspaceReady, projects, repo]);
 
   useEffect(() => {
-    if (hydrated) repo.saveJobs(jobs);
-  }, [hydrated, jobs, repo]);
+    if (hydrated && workspaceReady) repo.saveJobs(jobs);
+  }, [hydrated, workspaceReady, jobs, repo]);
 
   useEffect(() => {
-    if (hydrated) repo.savePreferences(preferences);
-  }, [hydrated, preferences, repo]);
+    if (hydrated && workspaceReady) repo.savePreferences(preferences);
+  }, [hydrated, workspaceReady, preferences, repo]);
 
+  // Automatic real Firestore connection & pull on login (no demo data fallback)
   const nasvenSub = nasvenUser?.sub ?? '';
   useEffect(() => {
-    if (!nasvenSub) return;
+    if (!hydrated || !nasvenSub) return;
     let cancelled = false;
-    async function checkDbStatus() {
+    async function connectAndPullFirestore() {
+      setDbLoading(true);
+      setDbError(null);
+      const restoreLocalCache = async (prefs: UserPreferences) => {
+        if (mediaHydratedRef.current) return;
+        mediaHydratedRef.current = true;
+        const cachedProjects = repo.loadProjects();
+        const restored = await hydrateProjectsWithLocalBlobs(cachedProjects);
+        const cachedJobs = repo.loadJobs();
+        if (!cancelled) {
+          projectsRef.current = restored;
+          jobsRef.current = cachedJobs;
+          setPreferences(prefs);
+          setProjects(restored);
+          setActiveProjectId(restored[0]?.id ?? '');
+          setJobs(cachedJobs);
+        }
+      };
       try {
-        const res = await fetch('/api/db/status', { credentials: 'include' });
-        if (!res.ok) return;
-        const data = (await res.json()) as {
+        const savedPrefs = repo.loadPreferences();
+        const statusRes = await fetch('/api/db/status', { credentials: 'include' });
+        if (!statusRes.ok) {
+          await restoreLocalCache(savedPrefs);
+          if (!cancelled) {
+            setDbError(
+              locale === 'hi'
+                ? 'डेटाबेस स्थिति प्राप्त नहीं हो सकी।'
+                : 'Could not read database status.'
+            );
+          }
+          return;
+        }
+        const statusData = (await statusRes.json()) as {
           configured: boolean;
           mode: 'service_account' | 'adc' | 'unconfigured';
           databaseId: string | null;
           reason: string | null;
           syncReady: boolean;
         };
-        if (!cancelled) setDbStatus(data);
+        if (cancelled) return;
+        setDbStatus(statusData);
+
+        if (statusData.syncReady) {
+          const syncRes = await fetch('/api/db/sync', { credentials: 'include' });
+          const syncData = (await syncRes.json().catch(() => ({}))) as {
+            error?: string;
+            syncedAt?: string;
+            preferences?: Partial<UserPreferences> | null;
+            projects?: Project[];
+            jobs?: ProcessingJob[];
+            consentHistory?: ConsentEvent[];
+          };
+          if (cancelled) return;
+          if (!syncRes.ok) {
+            await restoreLocalCache(savedPrefs);
+            if (!cancelled) {
+              setDbError(
+                syncData.error ||
+                  (locale === 'hi' ? 'Firestore से डेटा लोड नहीं हो सका।' : 'Failed to load data from Firestore.')
+              );
+            }
+            return;
+          }
+          if (!syncData.preferences) {
+            setPreferences(savedPrefs);
+          }
+          await applyCloudSnapshot(syncData);
+        } else {
+          await restoreLocalCache(savedPrefs);
+        }
       } catch {
-        // Leave dbStatus null on transient network errors
+        await restoreLocalCache(repo.loadPreferences());
+        if (!cancelled) {
+          setDbError(
+            locale === 'hi'
+              ? 'Firestore सर्वर से संपर्क नहीं हो सका।'
+              : 'Could not connect to Firestore sync server.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setDbLoading(false);
+          setWorkspaceReady(true);
+        }
       }
     }
-    void checkDbStatus();
+    void connectAndPullFirestore();
     return () => {
       cancelled = true;
     };
-  }, [nasvenSub]);
+    // Intentionally keyed on hydrated + nasvenSub so locale toggles do not re-fetch the full database.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, nasvenSub]);
 
   // Global Ctrl/Cmd + K shortcut for the Command Palette (authenticated only)
   useEffect(() => {
@@ -242,13 +422,18 @@ function PururupaAppInner() {
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string; syncedAt?: string };
       if (!res.ok) {
-        notify(data.error || 'Firestore में डेटा सहेजा नहीं जा सका।', 'error');
+        const msg = data.error || 'Firestore में डेटा सहेजा नहीं जा सका।';
+        setDbError(msg);
+        notify(msg, 'error');
         return;
       }
+      setDbError(null);
       setLastDbSyncAt(data.syncedAt || new Date().toISOString());
-      notify('आपका कार्यक्षेत्र सुरक्षित रूप से Firestore में सहेजा गया।');
+      notify('आपका वास्तविक कार्यक्षेत्र Firestore में सिंक हो गया।');
     } catch {
-      notify('Firestore सर्वर से संपर्क नहीं हो सका।', 'error');
+      const msg = 'Firestore सर्वर से संपर्क नहीं हो सका।';
+      setDbError(msg);
+      notify(msg, 'error');
     } finally {
       setDbSyncing(false);
     }
@@ -264,52 +449,61 @@ function PururupaAppInner() {
         preferences?: Partial<UserPreferences> | null;
         projects?: Project[];
         jobs?: ProcessingJob[];
+        consentHistory?: ConsentEvent[];
       };
       if (!res.ok) {
-        notify(data.error || 'Firestore से डेटा लोड नहीं हो सका।', 'error');
+        const msg = data.error || 'Firestore से डेटा लोड नहीं हो सका।';
+        setDbError(msg);
+        notify(msg, 'error');
         return;
       }
-      if (data.preferences) {
-        setPreferences((prev) => ({
-          ...prev,
-          displayName: data.preferences?.displayName ?? prev.displayName,
-          locale: data.preferences?.locale ?? prev.locale,
-          theme: data.preferences?.theme ?? prev.theme,
-          marketingConsent: data.preferences?.marketingConsent ?? prev.marketingConsent,
-          consentVersion: data.preferences?.consentVersion ?? prev.consentVersion,
-          consentUpdatedAt: data.preferences?.consentUpdatedAt ?? prev.consentUpdatedAt,
-          aiRightsConfirmed: data.preferences?.aiRightsConfirmed ?? prev.aiRightsConfirmed,
-        }));
-      }
-      if (Array.isArray(data.projects) && data.projects.length > 0) {
-        setProjects(data.projects);
-        setActiveProjectId(data.projects[0].id);
-      }
-      if (Array.isArray(data.jobs)) {
-        setJobs(data.jobs);
-      }
-      setLastDbSyncAt(data.syncedAt || new Date().toISOString());
-      notify('Firestore से ताज़ा डेटा सफलतापूर्वक लोड हो गया।');
+      await applyCloudSnapshot(data);
+      notify('Firestore से ताज़ा वास्तविक डेटा लोड हो गया।');
     } catch {
-      notify('Firestore सर्वर से संपर्क नहीं हो सका।', 'error');
+      const msg = 'Firestore सर्वर से संपर्क नहीं हो सका।';
+      setDbError(msg);
+      notify(msg, 'error');
     } finally {
       setDbSyncing(false);
     }
-  }, [notify]);
+  }, [applyCloudSnapshot, notify]);
 
   const activeProject =
     projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
 
-  const handleUpdateProject = useCallback((updated: Project) => {
-    setSaveState('saving');
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === updated.id
-          ? { ...updated, revision: (p.revision ?? 0) + 1 }
-          : p
-      )
-    );
-  }, []);
+  const scheduleProjectSync = useCallback(
+    (projectToSave: Project) => {
+      if (!isDbSyncReady) return;
+      const existing = projectSyncTimersRef.current.get(projectToSave.id);
+      if (existing) window.clearTimeout(existing);
+      const timerId = window.setTimeout(() => {
+        projectSyncTimersRef.current.delete(projectToSave.id);
+        void postDbSync({ action: 'upsert_project', project: projectToSave }, { silent: true });
+      }, 650);
+      projectSyncTimersRef.current.set(projectToSave.id, timerId);
+    },
+    [isDbSyncReady, postDbSync]
+  );
+
+  const handleUpdateProject = useCallback(
+    (updated: Project) => {
+      setSaveState('saving');
+      const existing = projectsRef.current.find((p) => p.id === updated.id);
+      if (!existing) return;
+      const nextProject: Project = {
+        ...updated,
+        isDemo: false,
+        revision: (existing.revision ?? 0) + 1,
+      };
+      const nextProjects = projectsRef.current.map((p) =>
+        p.id === updated.id ? nextProject : p
+      );
+      projectsRef.current = nextProjects;
+      setProjects(nextProjects);
+      scheduleProjectSync(nextProject);
+    },
+    [scheduleProjectSync]
+  );
 
   const openNewProjectDialog = (presetRatio?: AspectRatio, presetTitle?: string) => {
     if (presetRatio) setNewRatio(presetRatio);
@@ -330,33 +524,18 @@ function PururupaAppInner() {
 
     const now = new Date().toISOString();
     const id = `proj_${Date.now()}`;
-    const sampleId = `sample_${Date.now()}`;
     const created: Project = {
       id,
       title,
       description:
         newDesc.trim() ||
-        (locale === 'hi' ? 'नया स्थानीय मीडिया प्रोजेक्ट' : 'New local media project'),
+        (locale === 'hi' ? 'नया वास्तविक मीडिया प्रोजेक्ट' : 'New media project'),
       aspectRatio: newRatio,
       status: 'draft',
       isDemo: false,
       revision: 1,
-      media: [
-        {
-          id: sampleId,
-          name: 'सितार व तबला मंच (सैंपल).jpg',
-          kind: 'image',
-          mimeType: 'image/jpeg',
-          sizeBytes: 690000,
-          url: '/assets/music-stage.jpg',
-          durationSec: 10,
-          width: 1920,
-          height: 1080,
-          source: 'bundled_sample',
-          createdAt: now,
-        },
-      ],
-      activeMediaId: sampleId,
+      media: [],
+      activeMediaId: null,
       activeAudioId: null,
       subtitles: [],
       edit: {
@@ -381,7 +560,9 @@ function PururupaAppInner() {
       updatedAt: now,
     };
 
-    setProjects((prev) => [created, ...prev]);
+    const nextCreated = [created, ...projectsRef.current];
+    projectsRef.current = nextCreated;
+    setProjects(nextCreated);
     setActiveProjectId(created.id);
     setNewTitle('');
     setNewDesc('');
@@ -391,38 +572,39 @@ function PururupaAppInner() {
     notify(
       locale === 'hi' ? `"${title}" प्रोजेक्ट बनाया गया।` : `Created project "${title}".`
     );
+    if (isDbSyncReady) {
+      void postDbSync({ action: 'upsert_project', project: created });
+    }
   };
 
   const handleDeleteProject = async (projectId: string) => {
-    const target = projects.find((p) => p.id === projectId);
+    const pendingTimer = projectSyncTimersRef.current.get(projectId);
+    if (pendingTimer) {
+      window.clearTimeout(pendingTimer);
+      projectSyncTimersRef.current.delete(projectId);
+    }
+    const target = projectsRef.current.find((p) => p.id === projectId);
     if (target) {
       for (const m of target.media) {
         if (m.url.startsWith('blob:')) URL.revokeObjectURL(m.url);
         if (m.localBlobKey) await repo.removeMediaBlob(m.localBlobKey);
       }
     }
-    setProjects((prev) => {
-      const next = prev.filter((p) => p.id !== projectId);
-      if (activeProjectId === projectId) {
-        setActiveProjectId(next[0]?.id ?? '');
-      }
-      return next;
-    });
+    const nextProjects = projectsRef.current.filter((p) => p.id !== projectId);
+    projectsRef.current = nextProjects;
+    setProjects(nextProjects);
+    if (activeProjectId === projectId) {
+      setActiveProjectId(nextProjects[0]?.id ?? '');
+    }
     notify(locale === 'hi' ? 'प्रोजेक्ट हटा दिया गया।' : 'Project deleted.');
-  };
-
-  const handleLoadDemoProjects = () => {
-    const starters = createStarterProjects();
-    setProjects((prev) => [...starters, ...prev]);
-    setActiveProjectId(starters[0].id);
-    notify(
-      locale === 'hi' ? 'डेमो सैंपल प्रोजेक्ट लोड किए गए।' : 'Demo sample projects loaded.'
-    );
+    if (isDbSyncReady) {
+      void postDbSync({ action: 'delete_project', projectId });
+    }
   };
 
   const handleRecordExportJob = useCallback(
     (label: string, kind: 'export_image' | 'export_subtitles' | 'export_project') => {
-      const projId = activeProject?.id ?? 'local';
+      const projId = activeProject?.id ?? 'workspace';
       const idemKey = generateIdempotencyKey(kind, projId, `${label}:${Date.now()}`);
       const queued = createJob({
         projectId: projId,
@@ -432,9 +614,14 @@ function PururupaAppInner() {
         idempotencyKey: idemKey,
       });
       const completed = transitionJob(transitionJob(queued, 'running', { progress: 60 }), 'completed');
-      setJobs((prev) => [completed, ...prev]);
+      const nextJobs = [completed, ...jobsRef.current];
+      jobsRef.current = nextJobs;
+      setJobs(nextJobs);
+      if (isDbSyncReady) {
+        void postDbSync({ action: 'upsert_job', job: completed }, { silent: true });
+      }
     },
-    [activeProject?.id, locale]
+    [activeProject?.id, isDbSyncReady, locale, postDbSync]
   );
 
   const handleRunTrackedJob = useCallback(
@@ -447,7 +634,7 @@ function PururupaAppInner() {
       executor: () => Promise<T>;
     }): Promise<T | null> => {
       const idemKey = generateIdempotencyKey(params.kind, params.projectId, params.signature);
-      const duplicate = findExistingIdempotentJob(jobs, idemKey);
+      const duplicate = findExistingIdempotentJob(jobsRef.current, idemKey);
       if (duplicate) {
         notify(
           locale === 'hi'
@@ -466,35 +653,54 @@ function PururupaAppInner() {
         idempotencyKey: idemKey,
       });
       const running = transitionJob(queued, 'running', { progress: 25 });
-      setJobs((prev) => [running, ...prev]);
+      const startedJobs = [running, ...jobsRef.current];
+      jobsRef.current = startedJobs;
+      setJobs(startedJobs);
+      if (isDbSyncReady) {
+        void postDbSync({ action: 'upsert_job', job: running }, { silent: true });
+      }
 
       try {
         const result = await params.executor();
         const done = transitionJob(running, 'completed');
-        setJobs((prev) => prev.map((j) => (j.id === running.id ? done : j)));
+        const doneJobs = jobsRef.current.map((j) => (j.id === running.id ? done : j));
+        jobsRef.current = doneJobs;
+        setJobs(doneJobs);
+        if (isDbSyncReady) {
+          void postDbSync({ action: 'upsert_job', job: done }, { silent: true });
+        }
         notify(`${params.label} ${locale === 'hi' ? 'पूर्ण हुआ।' : 'completed.'}`);
         return result;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Error';
         const failed = transitionJob(running, 'failed', { errorMessage: msg });
-        setJobs((prev) => prev.map((j) => (j.id === running.id ? failed : j)));
+        const failedJobs = jobsRef.current.map((j) => (j.id === running.id ? failed : j));
+        jobsRef.current = failedJobs;
+        setJobs(failedJobs);
+        if (isDbSyncReady) {
+          void postDbSync({ action: 'upsert_job', job: failed }, { silent: true });
+        }
         throw err;
       }
     },
-    [jobs, locale, notify]
+    [isDbSyncReady, locale, notify, postDbSync]
   );
 
   const handleRetryJob = (jobId: string) => {
-    setJobs((prev) =>
-      prev.map((j) => {
-        if (j.id !== jobId) return j;
-        try {
-          return transitionJob(j, 'queued');
-        } catch {
-          return j;
-        }
-      })
-    );
+    const existing = jobsRef.current.find((j) => j.id === jobId);
+    if (!existing) return;
+    let updatedJob: ProcessingJob | null = null;
+    try {
+      updatedJob = transitionJob(existing, 'queued');
+    } catch {
+      return;
+    }
+    const nextJobs = jobsRef.current.map((j) => (j.id === jobId ? updatedJob! : j));
+    jobsRef.current = nextJobs;
+    setJobs(nextJobs);
+    if (isDbSyncReady) {
+      void postDbSync({ action: 'upsert_job', job: updatedJob }, { silent: true });
+    }
     notify(
       locale === 'hi'
         ? 'कार्य पुनः कतार में रखा गया। कृपया AI टूल्स से दोबारा चलाएँ।'
@@ -503,23 +709,45 @@ function PururupaAppInner() {
   };
 
   const handleCancelJob = (jobId: string) => {
-    setJobs((prev) =>
-      prev.map((j) => {
-        if (j.id !== jobId) return j;
-        try {
-          return transitionJob(j, 'cancelled');
-        } catch {
-          return j;
-        }
-      })
-    );
+    const existing = jobsRef.current.find((j) => j.id === jobId);
+    if (!existing) return;
+    let updatedJob: ProcessingJob | null = null;
+    try {
+      updatedJob = transitionJob(existing, 'cancelled');
+    } catch {
+      return;
+    }
+    const nextJobs = jobsRef.current.map((j) => (j.id === jobId ? updatedJob! : j));
+    jobsRef.current = nextJobs;
+    setJobs(nextJobs);
+    if (isDbSyncReady) {
+      void postDbSync({ action: 'upsert_job', job: updatedJob }, { silent: true });
+    }
     notify(locale === 'hi' ? 'कार्य रद्द कर दिया गया।' : 'Job cancelled.');
   };
 
   const handleClearFinishedJobs = () => {
-    setJobs((prev) =>
-      prev.filter((j) => j.status === 'queued' || j.status === 'running')
+    const toRemove = jobsRef.current.filter(
+      (j) => j.status === 'completed' || j.status === 'failed' || j.status === 'cancelled'
     );
+    const remaining = jobsRef.current.filter(
+      (j) => j.status === 'queued' || j.status === 'running'
+    );
+    jobsRef.current = remaining;
+    setJobs(remaining);
+    if (isDbSyncReady && toRemove.length > 0) {
+      void (async () => {
+        const batchSize = 10;
+        for (let i = 0; i < toRemove.length; i += batchSize) {
+          const chunk = toRemove.slice(i, i + batchSize);
+          await Promise.all(
+            chunk.map((job) =>
+              postDbSync({ action: 'delete_job', jobId: job.id }, { silent: true })
+            )
+          );
+        }
+      })();
+    }
     notify(locale === 'hi' ? 'पूर्ण व रद्द कार्य हटा दिए गए।' : 'Cleared finished jobs.');
   };
 
@@ -566,6 +794,8 @@ function PururupaAppInner() {
     createdUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
     createdUrlsRef.current = [];
     await repo.clearAll();
+    projectsRef.current = [];
+    jobsRef.current = [];
     setProjects([]);
     setActiveProjectId('');
     setJobs([]);
@@ -755,6 +985,7 @@ function PururupaAppInner() {
                   key={item.id}
                   type="button"
                   onClick={() => setView(item.id)}
+                  aria-current={active ? 'page' : undefined}
                   className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                     active
                       ? 'border-[#1e3a5f] dark:border-sky-400 text-slate-900 dark:text-slate-50'
@@ -768,6 +999,31 @@ function PururupaAppInner() {
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span
+              title={
+                dbError
+                  ? dbError
+                  : isDbSyncReady
+                    ? `Firestore: ${dbStatus?.databaseId || 'live'}`
+                    : t(locale, 'dbOffline')
+              }
+              className={`hidden xl:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 ${
+                dbError
+                  ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300'
+                  : isDbSyncReady
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              <Database className="h-3 w-3" aria-hidden="true" />
+              {dbError
+                ? locale === 'hi' ? 'DB त्रुटि' : 'DB error'
+                : dbLoading || dbSyncing
+                  ? locale === 'hi' ? 'सिंक…' : 'Sync…'
+                  : isDbSyncReady
+                    ? 'Firestore'
+                    : locale === 'hi' ? 'कैश' : 'Cache'}
+            </span>
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
@@ -792,6 +1048,9 @@ function PururupaAppInner() {
               type="button"
               onClick={() => {
                 void signOutNasven().then(() => {
+                  setProjects([]);
+                  setJobs([]);
+                  setActiveProjectId('');
                   setPreferences((p) => ({ ...p, authMode: 'local' }));
                   notify(locale === 'hi' ? 'साइन आउट हो गए।' : 'Signed out.');
                 });
@@ -826,8 +1085,14 @@ function PururupaAppInner() {
               {view === 'dashboard' && (
                 <DashboardView
                   projects={projects}
+                  jobs={jobs}
                   activeProjectId={activeProjectId}
                   locale={locale}
+                  dbStatus={dbStatus}
+                  dbLoading={dbLoading}
+                  dbSyncing={dbSyncing}
+                  dbError={dbError}
+                  lastDbSyncAt={lastDbSyncAt}
                   onOpenProject={(id) => {
                     if (!id) return;
                     setActiveProjectId(id);
@@ -835,7 +1100,9 @@ function PururupaAppInner() {
                   }}
                   onDeleteProject={handleDeleteProject}
                   onNewProject={openNewProjectDialog}
-                  onLoadDemoProjects={handleLoadDemoProjects}
+                  onRefreshFromCloud={() => {
+                    void handlePullFromCloud();
+                  }}
                   onGoToExtract={() => setView('extract')}
                   onGoToAI={() => setView('ai')}
                   onGoToDocs={() => setView('account')}
@@ -871,20 +1138,25 @@ function PururupaAppInner() {
                   <p className="text-base font-medium text-slate-900 dark:text-slate-100">
                     {t(locale, 'emptyProjectsTitle')}
                   </p>
-                  <div className="flex justify-center gap-3">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    {t(locale, 'emptyProjectsHint')}
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-3">
                     <button
                       type="button"
                       onClick={() => openNewProjectDialog()}
-                      className="rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-4 py-2 text-sm font-medium text-white dark:text-slate-950"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-4 py-2 text-sm font-medium text-white dark:text-slate-950"
                     >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
                       {t(locale, 'createProject')}
                     </button>
                     <button
                       type="button"
-                      onClick={handleLoadDemoProjects}
-                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium"
+                      onClick={() => setView('extract')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium"
                     >
-                      {t(locale, 'loadDemoProjects')}
+                      <ScanText className="h-4 w-4" aria-hidden="true" />
+                      {t(locale, 'extractSource')}
                     </button>
                   </div>
                 </div>
@@ -895,9 +1167,26 @@ function PururupaAppInner() {
                   projectId={activeProject.id}
                   projectTitle={activeProject.title}
                   rightsConfirmed={preferences.aiRightsConfirmed}
-                  onSetRightsConfirmed={(val) =>
-                    setPreferences((p) => ({ ...p, aiRightsConfirmed: val }))
-                  }
+                  onSetRightsConfirmed={(val) => {
+                    const nextPrefs = { ...preferences, aiRightsConfirmed: val };
+                    setPreferences(nextPrefs);
+                    if (isDbSyncReady) {
+                      void postDbSync(
+                        {
+                          action: 'save_profile',
+                          preferences: {
+                            displayName: nextPrefs.displayName,
+                            locale: nextPrefs.locale,
+                            theme: nextPrefs.theme,
+                            marketingConsent: nextPrefs.marketingConsent,
+                            consentVersion: nextPrefs.consentVersion,
+                            aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
+                          },
+                        },
+                        { silent: true }
+                      );
+                    }
+                  }}
                   onRunTrackedJob={handleRunTrackedJob}
                   onAddAudioAsset={handleAddAudioAsset}
                   onAppendSubtitles={handleAppendSubtitles}
@@ -909,20 +1198,25 @@ function PururupaAppInner() {
                   <p className="text-base font-medium text-slate-900 dark:text-slate-100">
                     {t(locale, 'emptyProjectsTitle')}
                   </p>
-                  <div className="flex justify-center gap-3">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    {t(locale, 'emptyProjectsHint')}
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-3">
                     <button
                       type="button"
                       onClick={() => openNewProjectDialog()}
-                      className="rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-4 py-2 text-sm font-medium text-white dark:text-slate-950"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-4 py-2 text-sm font-medium text-white dark:text-slate-950"
                     >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
                       {t(locale, 'createProject')}
                     </button>
                     <button
                       type="button"
-                      onClick={handleLoadDemoProjects}
-                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium"
+                      onClick={() => setView('extract')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium"
                     >
-                      {t(locale, 'loadDemoProjects')}
+                      <ScanText className="h-4 w-4" aria-hidden="true" />
+                      {t(locale, 'extractSource')}
                     </button>
                   </div>
                 </div>
@@ -939,6 +1233,7 @@ function PururupaAppInner() {
 
               {view === 'account' && (
                 <AccountDocsView
+                  key={`${nasvenUser.sub}:${preferences.displayName}`}
                   preferences={preferences}
                   nasvenUser={nasvenUser}
                   nasvenAuthReady={nasvenAuthReady}
@@ -953,22 +1248,103 @@ function PururupaAppInner() {
                   }}
                   onSignOutNasven={() => {
                     void signOutNasven().then(() => {
+                      setProjects([]);
+                      setJobs([]);
+                      setActiveProjectId('');
                       setPreferences((p) => ({ ...p, authMode: 'local' }));
-                      notify('NASVEN Account से साइन आउट हो गए। स्थानीय डेटा सुरक्षित है।');
+                      notify('NASVEN Account से साइन आउट हो गए।');
                     });
                   }}
                   onUpdateDisplayName={(name) => {
-                    setPreferences((p) => ({ ...p, displayName: name }));
+                    const nextPrefs = { ...preferences, displayName: name };
+                    setPreferences(nextPrefs);
                     notify(locale === 'hi' ? 'प्रदर्शन नाम सहेजा गया।' : 'Display name saved.');
+                    if (isDbSyncReady) {
+                      void postDbSync({
+                        action: 'save_profile',
+                        preferences: {
+                          displayName: nextPrefs.displayName,
+                          locale: nextPrefs.locale,
+                          theme: nextPrefs.theme,
+                          marketingConsent: nextPrefs.marketingConsent,
+                          consentVersion: nextPrefs.consentVersion,
+                          aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
+                        },
+                      });
+                    }
                   }}
-                  onToggleLocale={(nextLocale) =>
-                    setPreferences((p) => ({ ...p, locale: nextLocale }))
-                  }
-                  onToggleTheme={(nextTheme) =>
-                    setPreferences((p) => ({ ...p, theme: nextTheme }))
-                  }
+                  onToggleLocale={(nextLocale) => {
+                    const nextPrefs = { ...preferences, locale: nextLocale };
+                    setPreferences(nextPrefs);
+                    if (isDbSyncReady) {
+                      void postDbSync(
+                        {
+                          action: 'save_profile',
+                          preferences: {
+                            displayName: nextPrefs.displayName,
+                            locale: nextPrefs.locale,
+                            theme: nextPrefs.theme,
+                            marketingConsent: nextPrefs.marketingConsent,
+                            consentVersion: nextPrefs.consentVersion,
+                            aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
+                          },
+                        },
+                        { silent: true }
+                      );
+                    }
+                  }}
+                  onToggleTheme={(nextTheme) => {
+                    const nextPrefs = { ...preferences, theme: nextTheme };
+                    setPreferences(nextPrefs);
+                    if (isDbSyncReady) {
+                      void postDbSync(
+                        {
+                          action: 'save_profile',
+                          preferences: {
+                            displayName: nextPrefs.displayName,
+                            locale: nextPrefs.locale,
+                            theme: nextPrefs.theme,
+                            marketingConsent: nextPrefs.marketingConsent,
+                            consentVersion: nextPrefs.consentVersion,
+                            aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
+                          },
+                        },
+                        { silent: true }
+                      );
+                    }
+                  }}
                   onToggleMarketingConsent={(granted, source) => {
-                    setPreferences((p) => updateMarketingConsent(p, granted, source));
+                    const nextPrefs = updateMarketingConsent(preferences, granted, source);
+                    setPreferences(nextPrefs);
+                    const latestEvent = nextPrefs.consentHistory[0];
+                    if (isDbSyncReady) {
+                      void postDbSync({
+                        action: 'save_profile',
+                        updateConsent: true,
+                        preferences: {
+                          displayName: nextPrefs.displayName,
+                          locale: nextPrefs.locale,
+                          theme: nextPrefs.theme,
+                          marketingConsent: nextPrefs.marketingConsent,
+                          consentVersion: nextPrefs.consentVersion,
+                          aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
+                        },
+                      });
+                      if (latestEvent) {
+                        void postDbSync(
+                          {
+                            action: 'record_consent',
+                            event: {
+                              id: latestEvent.id,
+                              granted: latestEvent.granted,
+                              consentVersion: latestEvent.consentVersion,
+                              source: latestEvent.source,
+                            },
+                          },
+                          { silent: true }
+                        );
+                      }
+                    }
                     notify(
                       granted
                         ? locale === 'hi' ? 'मार्केटिंग ईमेल सहमति दर्ज की गई।' : 'Marketing email consent recorded.'
@@ -979,6 +1355,7 @@ function PururupaAppInner() {
                   onResetWorkspace={handleResetWorkspace}
                   dbStatus={dbStatus}
                   dbSyncing={dbSyncing}
+                  dbError={dbError}
                   lastDbSyncAt={lastDbSyncAt}
                   onPushToCloud={() => {
                     void handlePushToCloud();
@@ -1048,6 +1425,7 @@ function PururupaAppInner() {
                 key={item.id}
                 type="button"
                 onClick={() => setView(item.id)}
+                aria-current={active ? 'page' : undefined}
                 className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-tight font-medium ${
                   active ? 'text-[#1e3a5f] dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
@@ -1060,111 +1438,110 @@ function PururupaAppInner() {
         </div>
       </nav>
 
-      {/* New Project Modal */}
-      {showNewDialog && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={t(locale, 'createProject')}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-        >
-          <form
-            onSubmit={handleCreateProject}
-            className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl space-y-4"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                {t(locale, 'createProject')}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowNewDialog(false)}
-                aria-label="बंद करें"
-                className="rounded-md p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
+      {/* Native Modal Dialog for New Project (Esc, focus containment & top layer built in) */}
+      <dialog
+        ref={newDialogRef}
+        aria-labelledby="new-proj-dialog-title"
+        onClose={() => setShowNewDialog(false)}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-0 text-slate-900 dark:text-slate-100 shadow-xl"
+      >
+        <form onSubmit={handleCreateProject} className="p-6 space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <h2
+              id="new-proj-dialog-title"
+              className="text-lg font-semibold text-slate-900 dark:text-slate-100"
+            >
+              {t(locale, 'createProject')}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowNewDialog(false)}
+              aria-label={locale === 'hi' ? 'बंद करें' : 'Close'}
+              className="rounded-md p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
 
-            <div>
-              <label htmlFor="new-proj-title" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                {locale === 'hi' ? 'प्रोजेक्ट का नाम' : 'Project name'}
-              </label>
-              <input
-                id="new-proj-title"
-                type="text"
-                maxLength={120}
-                value={newTitle}
-                onChange={(e) => {
-                  setNewTitle(e.target.value);
-                  setNewError('');
-                }}
-                placeholder={locale === 'hi' ? 'उदाहरण: मेरी यात्रा कहानी' : 'e.g. My travel story'}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-[#1e3a5f] focus:outline-none"
-              />
-            </div>
+          <div>
+            <label htmlFor="new-proj-title" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              {locale === 'hi' ? 'प्रोजेक्ट का नाम' : 'Project name'}
+            </label>
+            <input
+              id="new-proj-title"
+              type="text"
+              autoFocus
+              maxLength={120}
+              value={newTitle}
+              onChange={(e) => {
+                setNewTitle(e.target.value);
+                setNewError('');
+              }}
+              placeholder={locale === 'hi' ? 'उदाहरण: मेरी यात्रा कहानी' : 'e.g. My travel story'}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
+            />
+          </div>
 
-            <div>
-              <label htmlFor="new-proj-desc" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                {locale === 'hi' ? 'संक्षिप्त विवरण (वैकल्पिक)' : 'Short description (optional)'}
-              </label>
-              <input
-                id="new-proj-desc"
-                type="text"
-                maxLength={500}
-                value={newDesc}
-                onChange={(e) => setNewDesc(e.target.value)}
-                placeholder={locale === 'hi' ? 'प्रोजेक्ट का उद्देश्य…' : 'Project purpose…'}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-[#1e3a5f] focus:outline-none"
-              />
-            </div>
+          <div>
+            <label htmlFor="new-proj-desc" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              {locale === 'hi' ? 'संक्षिप्त विवरण (वैकल्पिक)' : 'Short description (optional)'}
+            </label>
+            <input
+              id="new-proj-desc"
+              type="text"
+              maxLength={500}
+              value={newDesc}
+              onChange={(e) => setNewDesc(e.target.value)}
+              placeholder={locale === 'hi' ? 'प्रोजेक्ट का उद्देश्य…' : 'Project purpose…'}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
+            />
+          </div>
 
-            <div>
-              <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                {locale === 'hi' ? 'आस्पेक्ट अनुपात' : 'Aspect ratio'}
-              </p>
-              <div className="grid grid-cols-4 gap-2">
-                {(['16:9', '9:16', '1:1', '4:3'] as AspectRatio[]).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setNewRatio(r)}
-                    className={`rounded-md border py-1.5 text-xs font-mono ${
-                      newRatio === r
-                        ? 'border-[#1e3a5f] bg-[#1e3a5f] text-white'
-                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
+          <div>
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+              {locale === 'hi' ? 'आस्पेक्ट अनुपात' : 'Aspect ratio'}
+            </p>
+            <div className="grid grid-cols-4 gap-2">
+              {(['16:9', '9:16', '1:1', '4:3'] as AspectRatio[]).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setNewRatio(r)}
+                  className={`rounded-md border py-1.5 text-xs font-mono ${
+                    newRatio === r
+                      ? 'border-[#1e3a5f] bg-[#1e3a5f] text-white dark:border-sky-400 dark:bg-sky-500 dark:text-slate-950'
+                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
             </div>
+          </div>
 
-            {newError && (
-              <p role="alert" className="text-xs text-red-700 dark:text-red-400">
-                {newError}
-              </p>
-            )}
+          {newError && (
+            <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+              {newError}
+            </p>
+          )}
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowNewDialog(false)}
-                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                {locale === 'hi' ? 'रद्द करें' : 'Cancel'}
-              </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-4 py-2 text-xs font-medium text-white dark:text-slate-950 hover:bg-[#162c49]"
-              >
-                {t(locale, 'createProject')}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowNewDialog(false)}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              {locale === 'hi' ? 'रद्द करें' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-4 py-2 text-xs font-medium text-white dark:text-slate-950 hover:bg-[#162c49] dark:hover:bg-sky-400"
+            >
+              {t(locale, 'createProject')}
+            </button>
+          </div>
+        </form>
+      </dialog>
 
       {toast && (
         <div

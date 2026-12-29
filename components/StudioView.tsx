@@ -65,15 +65,33 @@ interface StudioViewProps {
 }
 
 function downloadBlob(content: string | Blob, fileName: string, mimeType: string) {
-  const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
+  const isPng = mimeType === 'image/png' && content instanceof Blob && content.type === 'image/png';
+  const payload: BlobPart =
+    typeof content === 'string' ? new TextEncoder().encode(content) : content;
+  const blob = isPng ? content : new Blob([payload], { type: 'application/octet-stream' });
+  const objectUrl = URL.createObjectURL(blob);
+  let verifiedUrl = '';
+  try {
+    const parsed = new URL(objectUrl);
+    if (parsed.protocol === 'blob:' && parsed.origin === window.location.origin) {
+      verifiedUrl = parsed.toString();
+    }
+  } catch {
+    verifiedUrl = '';
+  }
+  if (!verifiedUrl) {
+    URL.revokeObjectURL(objectUrl);
+    return;
+  }
+  const safeName = fileName.replace(/[\r\n<>:"/\\|?*]+/g, '_').slice(0, 120) || 'pururupa-export';
   const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
+  a.href = verifiedUrl;
+  a.download = safeName;
+  a.rel = 'noopener noreferrer';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 export function StudioView({
@@ -106,6 +124,7 @@ export function StudioView({
   const imageElRef = useRef<HTMLImageElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
@@ -706,7 +725,7 @@ export function StudioView({
 
           <label
             htmlFor="studio-media-upload"
-            className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/50 px-3 py-4 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+            className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/50 px-3 py-4 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 focus-within:ring-2 focus-within:ring-[#1e3a5f] dark:focus-within:ring-sky-400 transition-colors"
           >
             <Upload className="h-5 w-5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
             <span className="mt-1.5 text-xs font-medium text-slate-800 dark:text-slate-200">
@@ -716,6 +735,7 @@ export function StudioView({
               {locale === 'hi' ? 'इमेज, वीडियो, ऑडियो, SRT/VTT (≤50 MB)' : 'Image, Video, Audio, SRT/VTT (≤50 MB)'}
             </span>
             <input
+              ref={fileInputRef}
               id="studio-media-upload"
               type="file"
               accept="image/*,video/*,audio/*,.srt,.vtt"
@@ -795,12 +815,30 @@ export function StudioView({
 
         {/* Center Preview Canvas & Timeline */}
         <section className="lg:col-span-6 space-y-4">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#13161c] p-4 flex flex-col items-center justify-center min-h-[320px] sm:min-h-[380px]">
+          <div className="relative rounded-xl border border-slate-200 dark:border-slate-800 bg-[#13161c] p-4 flex flex-col items-center justify-center min-h-[320px] sm:min-h-[380px]">
             <canvas
               ref={canvasRef}
               data-testid="studio-preview-canvas"
-              className="max-h-[400px] max-w-full rounded bg-black object-contain"
+              className={`max-h-[400px] max-w-full rounded bg-black object-contain ${!activeMedia ? 'hidden' : ''}`}
             />
+            {!activeMedia && (
+              <div className="text-center max-w-sm space-y-4 py-10 px-4">
+                <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-xl bg-slate-800 text-slate-300">
+                  <Upload className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <p className="text-sm font-medium text-slate-100">
+                  {t(locale, 'emptyStudioHint')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-xs font-medium text-slate-950 hover:bg-sky-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 transition-colors"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  {locale === 'hi' ? 'मीडिया अपलोड करें' : 'Upload Media'}
+                </button>
+              </div>
+            )}
             {activeMedia?.kind === 'video' && activeMedia.url && (
               <video
                 ref={videoElRef}

@@ -219,6 +219,13 @@ export function sanitizeProjectPayload(uid: string, project: Project): Sanitized
     };
   });
 
+  const trimStartSec = clampNumber(project.edit?.trimStartSec ?? 0, 0, BP_LIMITS.MAX_DURATION_SEC, 0);
+  const trimEndSec = clampNumber(
+    project.edit?.trimEndSec ?? 10,
+    trimStartSec,
+    BP_LIMITS.MAX_DURATION_SEC,
+    Math.max(trimStartSec, 10)
+  );
   const edit: Project['edit'] = {
     aspectRatio: ALLOWED_ASPECT_RATIOS.includes(project.edit?.aspectRatio)
       ? project.edit.aspectRatio
@@ -229,8 +236,8 @@ export function sanitizeProjectPayload(uid: string, project: Project): Sanitized
     brightness: clampNumber(project.edit?.brightness ?? 100, 50, 150, 100),
     contrast: clampNumber(project.edit?.contrast ?? 100, 50, 150, 100),
     saturation: clampNumber(project.edit?.saturation ?? 100, 0, 200, 100),
-    trimStartSec: clampNumber(project.edit?.trimStartSec ?? 0, 0, BP_LIMITS.MAX_DURATION_SEC, 0),
-    trimEndSec: clampNumber(project.edit?.trimEndSec ?? 10, 0, BP_LIMITS.MAX_DURATION_SEC, 10),
+    trimStartSec,
+    trimEndSec,
     outputWidth: Math.round(clampNumber(project.edit?.outputWidth ?? 1280, 320, 3840, 1280)),
   };
 

@@ -36,6 +36,9 @@ export interface PururupaRepository {
   clearAll(): Promise<void>;
 }
 
+/**
+ * @deprecated Test fixture only — never auto-seeded into the application UI.
+ */
 export function createStarterProjects(): Project[] {
   const now = new Date().toISOString();
   return [
@@ -192,20 +195,13 @@ export class LocalBrowserAdapter implements PururupaRepository {
   readonly mode = 'local' as const;
 
   loadProjects(): Project[] {
-    if (typeof window === 'undefined') return createStarterProjects();
+    if (typeof window === 'undefined') return [];
     try {
-      const initialized = window.localStorage.getItem(STORAGE_KEYS.initialized);
       const raw = window.localStorage.getItem(STORAGE_KEYS.projects);
-
-      // Only seed demo projects on genuine first run before any save occurred.
-      if (!initialized && raw === null) {
-        return createStarterProjects();
-      }
-
-      if (raw === null) return [];
+      if (!raw) return [];
       const parsed = JSON.parse(raw) as Project[];
-      // CRITICAL: Never auto-replace an intentionally empty project list with demo projects.
-      return Array.isArray(parsed) ? parsed : [];
+      // Never auto-seed demo projects; only real user-saved projects are loaded.
+      return Array.isArray(parsed) ? parsed.filter((p) => !p?.isDemo) : [];
     } catch {
       return [];
     }
