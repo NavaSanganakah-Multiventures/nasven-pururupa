@@ -1,0 +1,116 @@
+"""NASVEN Pururupa — Python Cloud Run Video & Audio Worker (Phase 2 Blueprint).
+
+Called privately by Firebase App Hosting (Next.js API routes) using Google Cloud
+IAM ID tokens (`--no-allow-unauthenticated`). Idle instances scale to zero.
+
+RULES/PROJECT_RULES.md compliance:
+- Paid video generation and voice cloning remain disabled (HTTP 503) until
+  explicit Director approval (`PURURUPA_ENABLE_PAID_WORKER_MODELS=true`).
+- Voice cloning requests strictly require explicit speaker consent.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from typing import Literal, Optional
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+app = FastAPI(
+    title="NASVEN Pururupa Video & Audio Worker",
+    version="0.1.0",
+    docs_url=None,
+    redoc_url=None,
+)
+
+
+def _paid_models_enabled() -> bool:
+    return os.getenv("PURURUPA_ENABLE_PAID_WORKER_MODELS", "false").lower() == "true"
+
+
+class MediaJobRequest(BaseModel):
+    job_id: str = Field(min_length=4, max_length=128)
+    project_id: str = Field(min_length=1, max_length=128)
+    owner_id: str = Field(min_length=1, max_length=128)
+    kind: Literal["ffmpeg_render", "ai_video_generate", "voice_clone"]
+    idempotency_key: str = Field(min_length=8, max_length=128)
+    input_storage_path: Optional[str] = Field(default=None, max_length=512)
+    prompt: Optional[str] = Field(default=None, max_length=1200)
+    duration_sec: float = Field(default=10.0, ge=1.0, le=120.0)
+    aspect_ratio: Literal["16:9", "9:16", "1:1", "4:3"] = "9:16"
+    voice_consent_confirmed: bool = False
+
+
+@app.get("/health")
+def health() -> dict[str, object]:
+    """Liveness and FFmpeg readiness probe for Cloud Run."""
+    return {
+        "status": "ok",
+        "service": "nasven-pururupa-worker",
+        "ffmpeg_available": shutil.which("ffmpeg") is not None,
+        "paid_models_enabled": _paid_models_enabled(),
+    }
+
+
+@app.get("/capabilities")
+def capabilities() -> dict[str, object]:
+    """Honest status report of worker capabilities."""
+    paid = _paid_models_enabled()
+    return {
+        "ffmpeg_available": shutil.which("ffmpeg") is not None,
+        "capabilities": [
+            {
+                "id": "ffmpeg_render",
+                "title": "वीडियो ट्रिम, मर्ज व रेंडर (FFmpeg)",
+                "status": "blueprint_ready",
+            },
+            {
+                "id": "ai_video_generate",
+                "title": "AI वीडियो निर्माण",
+                "status": "live" if paid else "approval_required",
+            },
+            {
+                "id": "voice_clone",
+                "title": "सहमति-आधारित वॉइस क्लोनिंग",
+                "status": "live" if paid else "approval_required",
+                "safeguard": "वक्ता की स्पष्ट सहमति के बिना अवरुद्ध।",
+            },
+        ],
+    }
+
+
+@app.post("/jobs/dispatch")
+def dispatch_job(job: MediaJobRequest) -> dict[str, object]:
+    """Validates job request and enforces consent & cost gates before execution."""
+    if job.input_storage_path and not job.input_storage_path.startswith(
+        f"users/{job.owner_id}/"
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="इनपुट मीडिया पथ उपयोगकर्ता के अपने संग्रह क्षेत्र के बाहर है।",
+        )
+
+    if job.kind == "voice_clone" and not job.voice_consent_confirmed:
+        raise HTTPException(
+            status_code=400,
+            detail="वॉइस क्लोनिंग से पहले वक्ता की स्पष्ट सहमति और गैर-प्रतिरूपण पुष्टि अनिवार्य है।",
+        )
+
+    if job.kind in {"ai_video_generate", "voice_clone"} and not _paid_models_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "APPROVAL_REQUIRED",
+                "error": "यह सुविधा सशुल्क/Phase 2 श्रेणी में है। डायरेक्टर अनुमोदन के बिना निष्क्रिय है।",
+            },
+        )
+
+    return {
+        "accepted": False,
+        "code": "WORKER_EXECUTION_PENDING_PHASE2",
+        "job_id": job.job_id,
+        "kind": job.kind,
+        "message": "वर्कर कॉन्ट्रैक्ट सत्यापित हो गया; लाइव रेंडरिंग पाइपलाइन Phase 2 में सक्रिय होगी।",
+    }
