@@ -1,7 +1,11 @@
-"""NASVEN Pururupa — Python Cloud Run Video & Audio Worker (Phase 2 Blueprint).
+"""NASVEN Pururupa — Python Media, Document & AI Agent Worker.
+
+Runs identically on:
+1) Always-on serverful Compute Engine VM (via Docker Compose), OR
+2) Managed Cloud Run (`--min-instances 1` always-warm or `--min-instances 0` idle ₹0).
 
 Called privately by Firebase App Hosting (Next.js API routes) using Google Cloud
-IAM ID tokens (`--no-allow-unauthenticated`). Idle instances scale to zero.
+IAM ID tokens (`--no-allow-unauthenticated`).
 
 RULES/PROJECT_RULES.md compliance:
 - Paid video generation and voice cloning remain disabled (HTTP 503) until
@@ -15,12 +19,14 @@ import os
 import shutil
 from typing import Literal, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from extractors import MAX_EXTRACT_BYTES, extract_content
+
 app = FastAPI(
-    title="NASVEN Pururupa Video & Audio Worker",
-    version="0.1.0",
+    title="NASVEN Pururupa Media & Extraction Worker",
+    version="0.2.0",
     docs_url=None,
     redoc_url=None,
 )
@@ -45,22 +51,33 @@ class MediaJobRequest(BaseModel):
 
 @app.get("/health")
 def health() -> dict[str, object]:
-    """Liveness and FFmpeg readiness probe for Cloud Run."""
+    """Liveness and FFmpeg readiness probe for Cloud Run / Compute Engine."""
     return {
         "status": "ok",
         "service": "nasven-pururupa-worker",
+        "version": "0.2.0",
         "ffmpeg_available": shutil.which("ffmpeg") is not None,
+        "ffprobe_available": shutil.which("ffprobe") is not None,
         "paid_models_enabled": _paid_models_enabled(),
     }
 
 
 @app.get("/capabilities")
 def capabilities() -> dict[str, object]:
-    """Honest status report of worker capabilities."""
+    """Honest status report of worker extraction & media capabilities."""
     paid = _paid_models_enabled()
     return {
         "ffmpeg_available": shutil.which("ffmpeg") is not None,
+        "ffprobe_available": shutil.which("ffprobe") is not None,
+        "max_extract_bytes": MAX_EXTRACT_BYTES,
         "capabilities": [
+            {
+                "id": "extract_content",
+                "title": "वीडियो, ऑडियो, इमेज, PDF और दस्तावेज़ एक्सट्रैक्शन",
+                "status": "live",
+                "endpoint": "/extract",
+                "formats": ["mp4", "mov", "webm", "mp3", "wav", "m4a", "png", "jpg", "webp", "pdf", "docx", "txt", "md", "csv", "json", "srt", "vtt"],
+            },
             {
                 "id": "ffmpeg_render",
                 "title": "वीडियो ट्रिम, मर्ज व रेंडर (FFmpeg)",
@@ -79,6 +96,25 @@ def capabilities() -> dict[str, object]:
             },
         ],
     }
+
+
+@app.post("/extract")
+async def extract_upload(file: UploadFile = File(...)) -> dict[str, object]:
+    """Extracts structured metadata, text, and AI-agent-ready chunks from any supported file."""
+    data = await file.read(MAX_EXTRACT_BYTES + 1)
+    if len(data) > MAX_EXTRACT_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="फ़ाइल का आकार 50 MB की सीमा से अधिक है।",
+        )
+    try:
+        return extract_content(
+            data=data,
+            filename=file.filename or "upload",
+            content_type=file.content_type or "",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/jobs/dispatch")

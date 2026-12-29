@@ -136,8 +136,8 @@ class _LoginGateScreen extends StatelessWidget {
                       const SizedBox(height: 16),
                       Text(
                         isHindi
-                            ? 'AI वीडियो व वॉइस स्टूडियो में साइन इन करें'
-                            : 'Sign in to AI Video & Voice Studio',
+                            ? 'AI वीडियो, एक्सट्रैक्शन व वॉइस स्टूडियो'
+                            : 'AI Video, Extraction & Voice Studio',
                         style: Theme.of(context)
                             .textTheme
                             .titleLarge
@@ -146,8 +146,8 @@ class _LoginGateScreen extends StatelessWidget {
                       const SizedBox(height: 8),
                       Text(
                         isHindi
-                            ? 'बिना NASVEN Account लॉगिन के कोई AI, वीडियो निर्माण या क्लाउड सेवा नहीं चलती।'
-                            : 'No AI, video generation, or cloud service runs without NASVEN Account sign-in.',
+                            ? 'बिना NASVEN Account लॉगिन के कोई AI, एक्सट्रैक्शन या क्लाउड सेवा नहीं चलती।'
+                            : 'No AI, extraction, or cloud service runs without NASVEN Account sign-in.',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                               color: scheme.onSurfaceVariant,
                             ),
@@ -206,16 +206,17 @@ class _WorkspaceShell extends StatelessWidget {
         icon: Icons.home_outlined,
         title: isHindi ? 'होम डैशबोर्ड' : 'Dashboard',
         subtitle: isHindi
-            ? 'आपके वीडियो प्रोजेक्ट और सिंक स्थिति यहाँ दिखेंगी।'
-            : 'Your video projects and sync status appear here.',
+            ? 'आपके वीडियो प्रोजेक्ट, एक्सट्रैक्शन व सिंक स्थिति यहाँ दिखेंगी।'
+            : 'Your video projects, extractions, and sync status appear here.',
         badge: isHindi ? 'शुरुआती ढाँचा' : 'Starter Scaffold',
       ),
+      _ExtractionHubPage(isHindi: isHindi),
       _PlaceholderStatusPage(
         icon: Icons.movie_creation_outlined,
         title: isHindi ? 'AI वीडियो जनरेटर' : 'AI Video Generator',
         subtitle: isHindi
-            ? 'Python Cloud Run वर्कर (FFmpeg + AI वीडियो) से जुड़ेगा।'
-            : 'Connects to the private Python Cloud Run worker.',
+            ? 'प्राइवेट Python वर्कर (Compute Engine या Cloud Run) से जुड़ेगा।'
+            : 'Connects to the private Python worker (Compute Engine or Cloud Run).',
         badge: isHindi ? 'अनुमोदन आवश्यक (Phase 2)' : 'Approval Required (Phase 2)',
       ),
       _PlaceholderStatusPage(
@@ -267,6 +268,10 @@ class _WorkspaceShell extends StatelessWidget {
             label: isHindi ? 'होम' : 'Home',
           ),
           NavigationDestination(
+            icon: const Icon(Icons.document_scanner_outlined),
+            label: isHindi ? 'एक्सट्रैक्ट' : 'Extract',
+          ),
+          NavigationDestination(
             icon: const Icon(Icons.movie_creation_outlined),
             label: isHindi ? 'वीडियो' : 'Video',
           ),
@@ -280,6 +285,83 @@ class _WorkspaceShell extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ExtractionHubPage extends StatelessWidget {
+  const _ExtractionHubPage({required this.isHindi});
+
+  final bool isHindi;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final items = [
+      (
+        Icons.videocam_outlined,
+        isHindi ? 'वीडियो एक्सट्रैक्शन' : 'Video Extraction',
+        isHindi ? 'MP4, MOV, WebM मेटाडेटा व ऑडियो ट्रैक' : 'MP4, MOV, WebM metadata & audio track',
+      ),
+      (
+        Icons.graphic_eq_outlined,
+        isHindi ? 'ऑडियो एक्सट्रैक्शन' : 'Audio Extraction',
+        isHindi ? 'MP3, WAV, M4A स्ट्रीम जानकारी व विश्लेषण' : 'MP3, WAV, M4A stream info & analysis',
+      ),
+      (
+        Icons.image_outlined,
+        isHindi ? 'इमेज एक्सट्रैक्शन' : 'Image Extraction',
+        isHindi ? 'PNG, JPG, WebP आकार, प्रारूप व विवरण' : 'PNG, JPG, WebP size, format & info',
+      ),
+      (
+        Icons.picture_as_pdf_outlined,
+        isHindi ? 'PDF एक्सट्रैक्शन' : 'PDF Extraction',
+        isHindi ? 'पृष्ठ संख्या और AI-एजेंट हेतु स्वच्छ टेक्स्ट' : 'Page count & clean text for AI agent',
+      ),
+      (
+        Icons.description_outlined,
+        isHindi ? 'दस्तावेज़ एक्सट्रैक्शन' : 'Document Extraction',
+        isHindi ? 'DOCX, TXT, MD, CSV, JSON, SRT, VTT' : 'DOCX, TXT, MD, CSV, JSON, SRT, VTT',
+      ),
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          isHindi ? 'AI एजेंट एक्सट्रैक्शन हब' : 'AI Agent Extraction Hub',
+          style: Theme.of(context)
+              .textTheme
+              .titleLarge
+              ?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          isHindi
+              ? 'Python वर्कर (/extract) से किसी भी मीडिया या दस्तावेज़ को संरचित JSON व चंक्स में बदलें।'
+              : 'Convert any media or document into structured JSON chunks via Python worker (/extract).',
+          style: Theme.of(context)
+              .textTheme
+              .bodyMedium
+              ?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 16),
+        for (final item in items)
+          Card(
+            elevation: 0,
+            margin: const EdgeInsets.only(bottom: 10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: scheme.outlineVariant),
+            ),
+            child: ListTile(
+              leading: Icon(item.$1, color: scheme.primary),
+              title: Text(item.$2, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(item.$3),
+              trailing: Chip(label: Text(isHindi ? 'तैयार' : 'Ready')),
+            ),
+          ),
+      ],
     );
   }
 }
