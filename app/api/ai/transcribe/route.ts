@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuthenticatedSession } from '@/lib/auth-guard';
 import { getGeminiAudioClient } from '@/lib/gemini-server';
 import { redactSecrets } from '@/lib/redact';
 
@@ -15,6 +16,9 @@ const ALLOWED_AUDIO_MIMES = new Set([
 ]);
 
 export async function POST(req: NextRequest) {
+  const auth = requireAuthenticatedSession(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const formData = await req.formData();
     const file = formData.get('audio');
