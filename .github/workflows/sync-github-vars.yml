@@ -8,7 +8,7 @@ name: Sync GitHub Variables — Google Secret Manager से (अनुमोद
 # - केवल एक ही JSON सीक्रेट का उपयोग करें ताकि Secret Manager के Free Tier (6 active versions)
 #   में से केवल 1 version खर्च हो।
 # - GEMINI_API_KEY, *SECRET*, *TOKEN*, *PASSWORD* जैसे असली सीक्रेट कभी भी GitHub Variables में
-#   सिंक नहीं होंगे (सख्त allowlist + blocklist लागू)।
+#   सिंक नहीं होंगे (सख्त allowlist लागू)।
 # - इसके लिए केवल एक बार Bootstrap की आवश्यकता है:
 #   1) GitHub Variables में GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT, FIREBASE_PROJECT_ID
 #   2) GitHub Secret में VARIABLES_SYNC_TOKEN (केवल actions-variables: write अनुमति वाला Fine-grained PAT)
@@ -93,7 +93,7 @@ jobs:
 
       - name: Google Cloud प्रमाणीकरण (Workload Identity Federation)
         id: gcp_auth
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
@@ -129,8 +129,18 @@ jobs:
             exit 1
           fi
 
+          if [ "$DRY_RUN" != "true" ] && [ "$TARGET_SCOPE" = "environment" ]; then
+            if ! gh api "repos/${GITHUB_REPO}/environments/${TARGET_ENV}" >/dev/null 2>&1; then
+              echo "::error::GitHub Environment '${TARGET_ENV}' मौजूद नहीं है या VARIABLES_SYNC_TOKEN को उसे पढ़ने की अनुमति नहीं है। कृपया पहले Settings > Environments में इसे बनाएँ (required reviewers सहित)।"
+              exit 1
+            fi
+          fi
+
           # केवल गैर-गोपनीय (non-secret) कॉन्फ़िग Variables की सख्त allowlist
           ALLOWED_KEYS='^(FIREBASE_PROJECT_ID|FIRESTORE_DATABASE_ID|APP_URL|NASVEN_OIDC_ISSUER|NASVEN_OIDC_CLIENT_ID|PURURUPA_EDITION_MODE|PURURUPA_MAX_UPLOAD_MB|PURURUPA_ENABLE_PAID_AI_MODELS)$'
+
+          TMP_VAL="$(mktemp)"
+          trap 'rm -f "$TMP_VAL"' EXIT
 
           SYNCED_COUNT=0
           SKIPPED_COUNT=0
@@ -155,7 +165,6 @@ jobs:
             if [ "$DRY_RUN" = "true" ]; then
               echo "[DRY RUN] सेट की जाती: ${KEY} (scope=${TARGET_SCOPE}, length=${#VAL})"
             else
-              TMP_VAL="$(mktemp)"
               printf '%s' "$VAL" > "$TMP_VAL"
               if [ "$TARGET_SCOPE" = "environment" ]; then
                 gh variable set "$KEY" --repo "$GITHUB_REPO" --env "$TARGET_ENV" --body-file "$TMP_VAL"
@@ -164,7 +173,7 @@ jobs:
                 gh variable set "$KEY" --repo "$GITHUB_REPO" --body-file "$TMP_VAL"
                 echo "अपडेट की गई: ${KEY} -> repo"
               fi
-              rm -f "$TMP_VAL"
+              : > "$TMP_VAL"
             fi
             SYNCED_COUNT=$((SYNCED_COUNT + 1))
           done < <(echo "$PAYLOAD_JSON" | jq -r 'keys[]')
