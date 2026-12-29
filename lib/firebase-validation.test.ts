@@ -11,7 +11,7 @@ import {
   toSafeFirestoreId,
 } from './firebase-validation';
 import { createDefaultPreferences } from './consent';
-import { createStarterProjects } from './adapters/storage-adapter';
+import { LocalBrowserAdapter, createStarterProjects } from './adapters/storage-adapter';
 import { createJob } from './jobs';
 
 test('firebase-validation: validates and sanitizes Firestore document IDs', () => {
@@ -96,4 +96,21 @@ test('firebase-validation: sanitizes media docs and jobs cleanly', () => {
   assert.equal(sanitizedJob.ownerId, 'user_1');
   assert.ok(sanitizedJob.label.length <= BP_LIMITS.JOB_LABEL_MAX);
   assert.ok(sanitizedJob.idempotencyKey.length >= BP_LIMITS.JOB_IDEM_MIN);
+});
+
+test('storage-adapter & validation: never auto-seeds demo projects and clamps trim range', () => {
+  const adapter = new LocalBrowserAdapter();
+  assert.deepEqual(adapter.loadProjects(), []);
+
+  const starter = createStarterProjects()[0];
+  const inverted = {
+    ...starter,
+    edit: {
+      ...starter.edit,
+      trimStartSec: 25,
+      trimEndSec: 5,
+    },
+  };
+  const sanitized = sanitizeProjectPayload('user_1', inverted);
+  assert.ok(sanitized.edit.trimEndSec >= sanitized.edit.trimStartSec);
 });

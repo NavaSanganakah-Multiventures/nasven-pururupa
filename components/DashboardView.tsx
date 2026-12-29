@@ -4,12 +4,13 @@ import { useState } from 'react';
 import Image from 'next/image';
 import {
   ArrowRight,
+  Database,
   FileAudio,
   Film,
   FolderOpen,
-  LayoutGrid,
   Lock,
   Plus,
+  RefreshCw,
   ScanText,
   Search,
   Sparkles,
@@ -18,18 +19,30 @@ import {
 } from 'lucide-react';
 import { AI_CAPABILITIES } from '@/lib/ai-providers';
 import { t } from '@/lib/i18n';
-import type { AspectRatio, Locale, Project } from '@/lib/types';
+import type { AspectRatio, Locale, ProcessingJob, Project } from '@/lib/types';
 import { formatTimecode } from '@/lib/subtitles';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface DashboardViewProps {
   projects: Project[];
+  jobs: ProcessingJob[];
   activeProjectId: string;
   locale: Locale;
+  dbStatus: {
+    configured: boolean;
+    mode: 'service_account' | 'adc' | 'unconfigured';
+    databaseId: string | null;
+    reason: string | null;
+    syncReady: boolean;
+  } | null;
+  dbLoading: boolean;
+  dbSyncing: boolean;
+  dbError: string | null;
+  lastDbSyncAt: string | null;
   onOpenProject: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
   onNewProject: (presetRatio?: AspectRatio, presetTitle?: string) => void;
-  onLoadDemoProjects: () => void;
+  onRefreshFromCloud: () => void;
   onGoToExtract: () => void;
   onGoToAI: () => void;
   onGoToDocs: () => void;
@@ -68,12 +81,18 @@ const TEMPLATES: Array<{ ratio: AspectRatio; hi: string; en: string; descHi: str
 
 export function DashboardView({
   projects,
+  jobs,
   activeProjectId,
   locale,
+  dbStatus,
+  dbLoading,
+  dbSyncing,
+  dbError,
+  lastDbSyncAt,
   onOpenProject,
   onDeleteProject,
   onNewProject,
-  onLoadDemoProjects,
+  onRefreshFromCloud,
   onGoToExtract,
   onGoToAI,
   onGoToDocs,
@@ -90,6 +109,19 @@ export function DashboardView({
         );
       })
     : projects;
+
+  const totalMedia = projects.reduce((sum, p) => sum + p.media.length, 0);
+  const totalSubtitles = projects.reduce((sum, p) => sum + p.subtitles.length, 0);
+  const activeJobs = jobs.filter((j) => j.status === 'queued' || j.status === 'running').length;
+  const completedJobs = jobs.filter((j) => j.status === 'completed').length;
+
+  const dbLabel = dbError
+    ? t(locale, 'dbError')
+    : dbLoading || dbSyncing
+      ? t(locale, 'dbSyncing')
+      : dbStatus?.syncReady
+        ? t(locale, 'dbLive')
+        : t(locale, 'dbOffline');
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-8 space-y-12">
@@ -130,25 +162,103 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="lg:col-span-5 relative overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-900 min-h-[220px]">
-          <Image
-            src="/assets/himalayan-dawn.jpg"
-            alt={locale === 'hi' ? 'हिमालयी सूर्योदय का डेमो सैंपल दृश्य' : 'Himalayan sunrise demo sample scene'}
-            fill
-            sizes="(max-width: 1024px) 100vw, 42vw"
-            className="object-cover"
-            referrerPolicy="no-referrer"
-            priority
-          />
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent p-5 text-white">
-            <p className="text-sm font-medium">
-              {locale === 'hi' ? 'IndexedDB स्थानीय मीडिया भंडारण सक्रिय' : 'IndexedDB local media persistence active'}
-            </p>
-            <p className="mt-1 text-xs text-slate-200">
-              {locale === 'hi'
-                ? 'आपकी अपलोड की गई फ़ाइलें रीलोड के बाद भी सुरक्षित रहती हैं'
-                : 'Uploaded files persist across browser reloads without cloud lock-in'}
-            </p>
+        {/* Live Firestore & Real Workspace Card (Zero demo imagery or mock stats) */}
+        <div className="lg:col-span-5 flex flex-col justify-between gap-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-xs">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                  dbError
+                    ? 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-400'
+                    : dbStatus?.syncReady
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400'
+                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <Database className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  {dbLabel}
+                </p>
+                <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                  {dbStatus?.databaseId
+                    ? `${dbStatus.mode.toUpperCase()} · ${dbStatus.databaseId.slice(0, 22)}…`
+                    : locale === 'hi'
+                      ? 'डेटाबेस स्थिति जाँची जा रही है'
+                      : 'Checking database status'}
+                </p>
+              </div>
+            </div>
+            {dbStatus?.syncReady && (
+              <button
+                type="button"
+                onClick={onRefreshFromCloud}
+                disabled={dbLoading || dbSyncing}
+                aria-label={locale === 'hi' ? 'Firestore से ताज़ा डेटा लाएँ' : 'Refresh from Firestore'}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${dbLoading || dbSyncing ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 tabular-nums">
+            <div className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {locale === 'hi' ? 'वास्तविक प्रोजेक्ट' : 'Real projects'}
+              </p>
+              <p className="mt-1 text-xl font-semibold text-slate-900 dark:text-slate-50">
+                {dbLoading ? '—' : projects.length}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {locale === 'hi' ? 'मीडिया फ़ाइलें' : 'Media items'}
+              </p>
+              <p className="mt-1 text-xl font-semibold text-slate-900 dark:text-slate-50">
+                {dbLoading ? '—' : totalMedia}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {locale === 'hi' ? 'सबटाइटल पंक्तियाँ' : 'Subtitle cues'}
+              </p>
+              <p className="mt-1 text-xl font-semibold text-slate-900 dark:text-slate-50">
+                {dbLoading ? '—' : totalSubtitles}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {locale === 'hi' ? 'कार्य (सक्रिय / पूर्ण)' : 'Jobs (active / done)'}
+              </p>
+              <p className="mt-1 text-xl font-semibold text-slate-900 dark:text-slate-50">
+                {dbLoading ? '—' : `${activeJobs} / ${completedJobs}`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 pt-3 text-xs">
+            <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+              {dbError
+                ? dbError
+                : lastDbSyncAt
+                  ? `${locale === 'hi' ? 'अंतिम सिंक:' : 'Last sync:'} ${new Date(lastDbSyncAt).toLocaleTimeString(locale === 'hi' ? 'hi-IN' : 'en-IN')}`
+                  : dbStatus?.syncReady
+                    ? locale === 'hi' ? 'प्रत्येक बदलाव स्वतः Firestore में सहेजा जाता है' : 'Every change autosaves to Firestore'
+                    : locale === 'hi' ? 'केवल वास्तविक उपयोगकर्ता डेटा दिखाया जाता है' : 'Only real user data is displayed'}
+            </span>
+            <button
+              type="button"
+              onClick={onGoToExtract}
+              className="inline-flex items-center gap-1 font-medium text-[#1e3a5f] dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+            >
+              {t(locale, 'extractSource')}
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </section>
@@ -329,9 +439,11 @@ export function DashboardView({
               {t(locale, 'yourProjects')}
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 tabular-nums">
-              {locale === 'hi'
-                ? `कुल ${projects.length} प्रोजेक्ट · ब्राउज़र-लोकल + IndexedDB एडाप्टर`
-                : `${projects.length} projects · Local browser + IndexedDB adapter`}
+              {dbLoading
+                ? locale === 'hi' ? 'Firestore से वास्तविक प्रोजेक्ट लोड हो रहे हैं…' : 'Loading real projects from Firestore…'
+                : locale === 'hi'
+                  ? `कुल ${projects.length} वास्तविक प्रोजेक्ट · ${dbStatus?.syncReady ? 'Firestore लाइव' : 'स्थानीय कैश'}`
+                  : `${projects.length} real projects · ${dbStatus?.syncReady ? 'Firestore live' : 'Local cache'}`}
             </p>
           </div>
 
@@ -347,36 +459,58 @@ export function DashboardView({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t(locale, 'searchPlaceholder')}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-[#1e3a5f] dark:focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
               />
             </div>
           </div>
         </div>
 
-        {projects.length === 0 ? (
+        {dbLoading ? (
+          <div
+            role="status"
+            aria-busy="true"
+            aria-label={locale === 'hi' ? 'प्रोजेक्ट लोड हो रहे हैं' : 'Loading projects'}
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+          >
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden animate-pulse"
+              >
+                <div className="aspect-video w-full bg-slate-200 dark:bg-slate-800" />
+                <div className="p-5 space-y-3">
+                  <div className="h-3 w-28 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-4 w-3/4 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3 w-full rounded bg-slate-200 dark:bg-slate-800" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : projects.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-12 text-center">
             <FolderOpen className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
             <p className="mt-3 text-sm font-medium text-slate-900 dark:text-slate-100">
               {t(locale, 'emptyProjectsTitle')}
             </p>
-            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 max-w-md mx-auto">
               {t(locale, 'emptyProjectsHint')}
             </p>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={() => onNewProject()}
-                className="rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-4 py-2 text-sm font-medium text-white dark:text-slate-950 hover:bg-[#162c49] transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-4 py-2 text-sm font-medium text-white dark:text-slate-950 hover:bg-[#162c49] dark:hover:bg-sky-400 transition-colors"
               >
+                <Plus className="h-4 w-4" aria-hidden="true" />
                 {t(locale, 'createProject')}
               </button>
               <button
                 type="button"
-                onClick={onLoadDemoProjects}
+                onClick={onGoToExtract}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
-                <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-                {t(locale, 'loadDemoProjects')}
+                <ScanText className="h-4 w-4" aria-hidden="true" />
+                {t(locale, 'extractSource')}
               </button>
             </div>
           </div>

@@ -795,12 +795,29 @@ export function StudioView({
 
         {/* Center Preview Canvas & Timeline */}
         <section className="lg:col-span-6 space-y-4">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#13161c] p-4 flex flex-col items-center justify-center min-h-[320px] sm:min-h-[380px]">
+          <div className="relative rounded-xl border border-slate-200 dark:border-slate-800 bg-[#13161c] p-4 flex flex-col items-center justify-center min-h-[320px] sm:min-h-[380px]">
             <canvas
               ref={canvasRef}
               data-testid="studio-preview-canvas"
-              className="max-h-[400px] max-w-full rounded bg-black object-contain"
+              className={`max-h-[400px] max-w-full rounded bg-black object-contain ${!activeMedia ? 'hidden' : ''}`}
             />
+            {!activeMedia && (
+              <div className="text-center max-w-sm space-y-4 py-10 px-4">
+                <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-xl bg-slate-800 text-slate-300">
+                  <Upload className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <p className="text-sm font-medium text-slate-100">
+                  {t(locale, 'emptyStudioHint')}
+                </p>
+                <label
+                  htmlFor="studio-media-upload"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-xs font-medium text-slate-950 hover:bg-sky-400 transition-colors"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  {locale === 'hi' ? 'मीडिया अपलोड करें' : 'Upload Media'}
+                </label>
+              </div>
+            )}
             {activeMedia?.kind === 'video' && activeMedia.url && (
               <video
                 ref={videoElRef}

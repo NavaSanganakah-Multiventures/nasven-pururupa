@@ -154,6 +154,7 @@ export async function GET(request: NextRequest) {
           updatedAt,
         };
       })
+      .filter((p) => !p.isDemo)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
     const jobs = jobsSnap.docs
@@ -161,7 +162,7 @@ export async function GET(request: NextRequest) {
         const d = doc.data();
         return {
           id: doc.id,
-          projectId: typeof d.projectId === 'string' ? d.projectId : 'local',
+          projectId: typeof d.projectId === 'string' && d.projectId ? d.projectId : 'workspace',
           kind: d.kind,
           label: typeof d.label === 'string' ? d.label : 'प्रोसेसिंग कार्य',
           status: d.status,

@@ -50,6 +50,7 @@ interface AccountDocsViewProps {
     syncReady: boolean;
   } | null;
   dbSyncing: boolean;
+  dbError: string | null;
   lastDbSyncAt: string | null;
   onPushToCloud: () => void;
   onPullFromCloud: () => void;
@@ -75,6 +76,7 @@ export function AccountDocsView({
   onResetWorkspace,
   dbStatus,
   dbSyncing,
+  dbError,
   lastDbSyncAt,
   onPushToCloud,
   onPullFromCloud,
@@ -164,7 +166,7 @@ export function AccountDocsView({
                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                     {nasvenUser
                       ? `NASVEN Account से प्रमाणित (${nasvenUser.name}${nasvenUser.email ? ` · ${nasvenUser.email}` : ''})। प्रमाणीकरण केवल nasven-system के OIDC SSO API से होता है — उसके PostgreSQL डेटाबेस को सीधे कभी एक्सेस नहीं किया जाता।`
-                      : 'इस ऐप में केवल NASVEN Account (nasven-system OIDC SSO + PKCE S256) का उपयोग किया जाता है। Google साइन-इन हटा दिया गया है। बिना साइन इन किए भी आप स्थानीय मोड में काम कर सकते हैं।'}
+                      : 'इस ऐप का उपयोग करने के लिए NASVEN Account (nasven-system OIDC SSO + PKCE S256) से साइन इन करना अनिवार्य है।'}
                   </p>
                 </div>
               </div>
@@ -189,7 +191,7 @@ export function AccountDocsView({
                 </p>
                 <p className="leading-relaxed">
                   {nasvenConfigError ||
-                    'कृपया AI Studio के Settings > Secrets में NASVEN_OIDC_ISSUER और NASVEN_OIDC_CLIENT_ID सेट करें (और यदि क्लाइंट सीक्रेट हो तो NASVEN_OIDC_CLIENT_SECRET भी जोड़ें)।'}
+                    'कृपया सर्वर के सीक्रेट कॉन्फ़िगरेशन में NASVEN_OIDC_ISSUER और NASVEN_OIDC_CLIENT_ID सेट करें।'}
                 </p>
                 {clientCallbackUrl && (
                   <div className="pt-1 flex flex-wrap items-center gap-2">
@@ -257,9 +259,11 @@ export function AccountDocsView({
                 <div className="flex items-start gap-2.5 min-w-0">
                   <Database
                     className={`h-4 w-4 shrink-0 mt-0.5 ${
-                      dbStatus?.syncReady
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-slate-500 dark:text-slate-400'
+                      dbError
+                        ? 'text-red-700 dark:text-red-400'
+                        : dbStatus?.syncReady
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-slate-500 dark:text-slate-400'
                     }`}
                     aria-hidden="true"
                   />
@@ -267,15 +271,20 @@ export function AccountDocsView({
                     <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                       Firestore क्लाउड डेटाबेस सिंक{' '}
                       <span className="font-normal text-slate-500 dark:text-slate-400">
-                        ({dbStatus?.configured ? 'सर्वर ब्रिज तैयार' : 'कॉन्फ़िगरेशन प्रतीक्षित'})
+                        ({dbStatus?.syncReady ? 'ऑटो-सिंक सक्रिय' : dbStatus?.configured ? 'सर्वर ब्रिज तैयार' : 'कॉन्फ़िगरेशन प्रतीक्षित'})
                       </span>
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                       {dbStatus?.syncReady
-                        ? `NASVEN OIDC सत्र से सुरक्षित सर्वर-साइड सिंक सक्रिय है। डेटाबेस संरचना रिपॉज़िटरी के database/ फ़ोल्डर में सहेजी गई है।${lastDbSyncAt ? ` अंतिम सिंक: ${new Date(lastDbSyncAt).toLocaleTimeString('hi-IN')}` : ''}`
+                        ? `लॉगिन के बाद सभी प्रोजेक्ट, कार्य कतार और सहमति रिकॉर्ड सीधे Firestore (${dbStatus.databaseId || 'default'}) से स्वतः लोड व सहेजे जाते हैं। कोई डेमो डेटा नहीं दिखाया जाता।${lastDbSyncAt ? ` अंतिम सिंक: ${new Date(lastDbSyncAt).toLocaleTimeString('hi-IN')}` : ''}`
                         : dbStatus?.reason ||
-                          'आपके प्रोजेक्ट और मीडिया फ़ाइलें अभी ब्राउज़र (localStorage + IndexedDB) में स्थानीय रूप से सहेजी जाती हैं। Firestore संरचना database/ फ़ोल्डर और firestore.rules में सहेजी गई है।'}
+                          'Firestore सर्वर ब्रिज कॉन्फ़िगर न होने के कारण अभी स्थानीय कैश का उपयोग हो रहा है। कोई डेमो डेटा स्वतः नहीं जोड़ा जाता।'}
                     </p>
+                    {dbError && (
+                      <p role="alert" className="mt-1.5 text-xs text-red-700 dark:text-red-400">
+                        {dbError}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <span className="pl-6 sm:pl-0 font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
@@ -291,7 +300,7 @@ export function AccountDocsView({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${dbSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                  {dbSyncing ? 'सिंक हो रहा है…' : 'Firestore में सहेजें'}
+                  {dbSyncing ? 'सिंक हो रहा है…' : 'पूरा कार्यक्षेत्र Firestore में सिंक करें'}
                 </button>
                 <button
                   type="button"
@@ -300,7 +309,7 @@ export function AccountDocsView({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  Firestore से लाएँ
+                  Firestore से ताज़ा लाएँ
                 </button>
               </div>
             </div>
@@ -317,9 +326,9 @@ export function AccountDocsView({
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
                   वर्तमान सक्रिय मोड:{' '}
                   <strong className="text-slate-900 dark:text-slate-100">
-                    {nasvenUser
-                      ? 'NASVEN Account OIDC SSO सत्यापित (स्थानीय मीडिया कार्यक्षेत्र)'
-                      : 'स्थानीय ब्राउज़र कार्यक्षेत्र (local + IndexedDB)'}
+                    {dbStatus?.syncReady
+                      ? 'NASVEN Account OIDC + लाइव Firestore डेटाबेस'
+                      : 'NASVEN Account OIDC सत्यापित (स्थानीय कैश फ़ॉलबैक)'}
                   </strong>
                   । आधिकारिक होस्टेड संस्करण केवल NASVEN Account की OIDC / प्रमाणीकरण API का उपयोग करता है — उसके PostgreSQL डेटाबेस को सीधे कभी एक्सेस नहीं करता।
                 </p>
@@ -340,7 +349,7 @@ export function AccountDocsView({
                   maxLength={100}
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-[#1e3a5f] dark:focus:border-sky-400 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
                 />
               </div>
               <button
