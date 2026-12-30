@@ -21,7 +21,9 @@ export async function GET(req: NextRequest) {
         billingMode: 'shadow',
         source: 'unconfigured',
         sessions: [],
-        totals: {
+        limit: 50,
+        hasMore: false,
+        recentTotals: {
           billableSeconds: 0,
           billedAmountInr: 0,
           billedAmountUsd: 0,
@@ -29,15 +31,18 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    const limit = 50;
     const snap = await admin.db
       .collection('users')
       .doc(ownerId)
       .collection('usage_sessions')
       .orderBy('startedAt', 'desc')
-      .limit(50)
+      .limit(limit + 1)
       .get();
 
-    const sessions = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+    const hasMore = snap.docs.length > limit;
+    const pageDocs = hasMore ? snap.docs.slice(0, limit) : snap.docs;
+    const sessions = pageDocs.map((doc) => ({ id: doc.id, ...doc.data() }));
     let totalSeconds = 0;
     let totalInr = 0;
     let totalUsd = 0;
@@ -58,7 +63,9 @@ export async function GET(req: NextRequest) {
       billingMode: 'shadow',
       source: 'firestore',
       sessions,
-      totals: {
+      limit,
+      hasMore,
+      recentTotals: {
         billableSeconds: totalSeconds,
         billedAmountInr: Math.round(totalInr * 10_000) / 10_000,
         billedAmountUsd: Math.round(totalUsd * 10_000) / 10_000,

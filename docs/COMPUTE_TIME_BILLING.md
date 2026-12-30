@@ -1,6 +1,6 @@
 # टाइम-आधारित (Compute-Hour) AI बिलिंग विनिर्देश — NASVEN Pururupa
 
-> **स्थिति:** **Shadow Metering (`₹0 / $0` चार्ज)** सक्रिय — सभी सशुल्क/GPU मॉडल अभी डायरेक्टर अनुमोदन तक `enabled: false` हैं।  
+> **स्थिति:** **Shadow Metering नींव तैयार (`₹0 / $0` चार्ज)** — `lib/compute-billing.ts` व read-only `/api/billing/*` APIs लागू हैं; लाइव वर्कर/AI रूट्स पर स्वतः `usage_sessions` रिकॉर्डिंग हुक अगले PR में जुड़ेंगे। सभी सशुल्क/GPU मॉडल अभी `enabled: false` हैं।  
 > **संदर्भ:** `lib/compute-billing.ts`, `GET /api/billing/models`, `GET /api/billing/usage`
 
 ---
