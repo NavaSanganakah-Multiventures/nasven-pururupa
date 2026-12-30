@@ -90,24 +90,39 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: _MiniStatCard(
-                label: isHindi ? 'बैकएंड वर्कर' : 'Backend Worker',
-                value: isHindi ? 'Cloud Run लाइव' : 'Cloud Run Live',
-                icon: Icons.cloud_done_outlined,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _MiniStatCard(
-                label: isHindi ? 'मोबाइल सुरक्षा' : 'Mobile Security',
-                value: 'PKCE + HTTPS',
-                icon: Icons.verified_user_outlined,
-              ),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+            final stackVertically =
+                constraints.maxWidth < 340 || textScale > 1.25;
+            final workerCard = _MiniStatCard(
+              label: isHindi ? 'बैकएंड वर्कर' : 'Backend Worker',
+              value: isHindi ? 'Cloud Run लाइव' : 'Cloud Run Live',
+              icon: Icons.cloud_done_outlined,
+            );
+            final securityCard = _MiniStatCard(
+              label: isHindi ? 'मोबाइल सुरक्षा' : 'Mobile Security',
+              value: 'PKCE + HTTPS',
+              icon: Icons.verified_user_outlined,
+            );
+            if (stackVertically) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  workerCard,
+                  const SizedBox(height: 8),
+                  securityCard,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: workerCard),
+                const SizedBox(width: 10),
+                Expanded(child: securityCard),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 18),
         Text(
@@ -189,17 +204,19 @@ class _MiniStatCard extends StatelessWidget {
                 children: [
                   Text(
                     label,
+                    maxLines: 2,
+                    softWrap: true,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),
-                    overflow: TextOverflow.ellipsis,
                   ),
                   Text(
                     value,
+                    maxLines: 2,
+                    softWrap: true,
                     style: Theme.of(context).textTheme.labelLarge?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),

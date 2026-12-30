@@ -20,7 +20,7 @@
 
 ## GitHub Actions से Android APK बिल्ड
 वर्कफ़्लो: `.github/workflows/flutter-android-apk.yml`
-1. `mobile/flutter/**` बदलने वाले PR या मैनुअल `workflow_dispatch` पर स्वचालित रूप से `flutter pub get`, `flutter analyze`, `flutter test` और `flutter build apk --release` चलता है।
+1. `mobile/flutter/**` बदलने वाले PR पर स्वचालित रूप से `flutter pub get`, `flutter analyze`, `flutter test` और `flutter build apk --release` चलता है। मैनुअल `workflow_dispatch` पर APK बिल्ड व अपलोड `build_apk` इनपुट (`true`, डिफ़ॉल्ट) पर निर्भर करता है।
 2. तैयार APK (`nasven-pururupa-android-apk` artifact) GitHub Actions रन के **Artifacts** सेक्शन से 14 दिनों तक डाउनलोड किया जा सकता है।
 3. **महत्वपूर्ण सुरक्षा नोट:** अभी टेस्टिंग APK debug keystore से हस्ताक्षरित होता है। Google Play Store रिलीज़ के लिए अलग Release Keystore Secrets जोड़ना अनिवार्य है।
 

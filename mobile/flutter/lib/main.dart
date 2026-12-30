@@ -378,16 +378,16 @@ class _VideoStudioPreviewScreen extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final steps = isHindi
         ? const [
-            '1. मीडिया/स्क्रिप्ट एक्सट्रैक्शन (Cloud Run Python वर्कर)',
-            '2. FFmpeg सुरक्षित रेंडर पाइपलाइन (-protocol_whitelist file,pipe)',
-            '3. सहमति-आधारित वॉइसओवर (केवल अनुमोदन के बाद)',
-            '4. Cloud Storage आउटपुट व जॉब स्थिति सिंक',
+            'मीडिया/स्क्रिप्ट एक्सट्रैक्शन (Cloud Run Python वर्कर)',
+            'FFmpeg सुरक्षित रेंडर पाइपलाइन (-protocol_whitelist file,pipe)',
+            'सहमति-आधारित वॉइसओवर (केवल अनुमोदन के बाद)',
+            'Cloud Storage आउटपुट व जॉब स्थिति सिंक',
           ]
         : const [
-            '1. Media/script extraction (Cloud Run Python worker)',
-            '2. Hardened FFmpeg render pipeline (-protocol_whitelist file,pipe)',
-            '3. Consent-gated voiceover (only after approval)',
-            '4. Cloud Storage output & job status sync',
+            'Media/script extraction (Cloud Run Python worker)',
+            'Hardened FFmpeg render pipeline (-protocol_whitelist file,pipe)',
+            'Consent-gated voiceover (only after approval)',
+            'Cloud Storage output & job status sync',
           ];
 
     return ListView(
@@ -439,19 +439,36 @@ class _VideoStudioPreviewScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 14),
-                for (final step in steps)
+                for (var i = 0; i < steps.length; i++)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: 10),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.check_circle_outline,
-                          size: 18,
-                          color: scheme.primary,
+                        Container(
+                          width: 22,
+                          height: 22,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHighest,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: scheme.outlineVariant,
+                            ),
+                          ),
+                          child: Text(
+                            '${i + 1}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
                         ),
                         const SizedBox(width: 10),
-                        Expanded(child: Text(step)),
+                        Expanded(child: Text(steps[i])),
                       ],
                     ),
                   ),

@@ -5,6 +5,7 @@ class PururupaTheme {
   static const Color brandNavy = Color(0xFF1E3A5F);
   static const Color brandNavyDeep = Color(0xFF0F2138);
   static const Color brandSky = Color(0xFF38BDF8);
+  static const Color brandAccent = Color(0xFF0284C7);
   static const Color lightCanvas = Color(0xFFF6F7F9);
   static const Color darkCanvas = Color(0xFF0F1218);
   static const Color darkSurface = Color(0xFF131720);
@@ -15,7 +16,7 @@ class PururupaTheme {
       brightness: Brightness.light,
     ).copyWith(
       primary: brandNavy,
-      secondary: const Color(0xFF0284C7),
+      secondary: brandAccent,
     );
     return ThemeData(
       useMaterial3: true,
