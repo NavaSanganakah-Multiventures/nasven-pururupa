@@ -45,17 +45,22 @@ export default function TermsPage() {
         {SECTIONS.map((section) => (
           <article
             key={section.title}
-            className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131720] p-5 sm:p-6"
           >
-            <h2 className="text-lg font-bold text-slate-900">{section.title}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">{section.body}</p>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-50">{section.title}</h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              {section.body}
+            </p>
           </article>
         ))}
       </div>
 
-      <p className="mt-8 text-xs text-slate-500">
+      <p className="mt-8 text-xs text-slate-500 dark:text-slate-400">
         नोट: सार्वजनिक वाणिज्यिक लॉन्च से पहले इन शर्तों की अंतिम कानूनी समीक्षा योग्य अधिवक्ता द्वारा कराई जाएगी। कृपया{' '}
-        <Link href="/privacy" className="font-medium text-[#1e3a5f] hover:underline">
+        <Link
+          href="/privacy"
+          className="font-medium text-[#1e3a5f] dark:text-sky-400 underline underline-offset-2"
+        >
           गोपनीयता नीति
         </Link>{' '}
         भी पढ़ें।

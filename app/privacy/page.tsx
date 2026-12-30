@@ -45,25 +45,36 @@ export default function PrivacyPage() {
         {SECTIONS.map((section) => (
           <article
             key={section.title}
-            className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131720] p-5 sm:p-6"
           >
-            <h2 className="text-lg font-bold text-slate-900">{section.title}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">{section.body}</p>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-50">{section.title}</h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              {section.body}
+            </p>
           </article>
         ))}
       </div>
 
-      <p className="mt-8 text-xs text-slate-500">
+      <p className="mt-8 text-xs text-slate-500 dark:text-slate-400">
         संबंधित दस्तावेज़:{' '}
-        <Link href="/terms" className="font-medium text-[#1e3a5f] hover:underline">
+        <Link
+          href="/terms"
+          className="font-medium text-[#1e3a5f] dark:text-sky-400 underline underline-offset-2"
+        >
           नियम व शर्तें
         </Link>{' '}
         ·{' '}
-        <Link href="/pricing" className="font-medium text-[#1e3a5f] hover:underline">
+        <Link
+          href="/pricing"
+          className="font-medium text-[#1e3a5f] dark:text-sky-400 underline underline-offset-2"
+        >
           कीमतें
         </Link>{' '}
         ·{' '}
-        <Link href="/docs" className="font-medium text-[#1e3a5f] hover:underline">
+        <Link
+          href="/docs"
+          className="font-medium text-[#1e3a5f] dark:text-sky-400 underline underline-offset-2"
+        >
           डॉक्यूमेंटेशन
         </Link>
       </p>

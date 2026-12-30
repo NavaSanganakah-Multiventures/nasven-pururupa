@@ -22,12 +22,12 @@ export default function PublicPageShell({
   children,
 }: PublicPageShellProps) {
   return (
-    <div className="min-h-screen flex flex-col bg-[#f6f7f9] text-slate-900">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <div className="min-h-screen flex flex-col bg-[#f6f7f9] dark:bg-[#0f1218] text-slate-900 dark:text-slate-100 transition-colors">
+      <header className="sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#131720]/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <Link
             href="/"
-            className="flex items-center gap-2 font-semibold tracking-tight text-[#1e3a5f]"
+            className="flex items-center gap-2 font-semibold tracking-tight text-[#1e3a5f] dark:text-sky-400"
           >
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#1e3a5f] text-sm font-bold text-[#38bdf8]">
               पु
@@ -45,10 +45,11 @@ export default function PublicPageShell({
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={active ? 'page' : undefined}
                   className={
                     active
-                      ? 'rounded-lg bg-[#1e3a5f] px-3 py-1.5 font-medium text-white'
-                      : 'rounded-lg px-3 py-1.5 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900'
+                      ? 'rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-3 py-1.5 font-medium text-white dark:text-slate-950'
+                      : 'rounded-lg px-3 py-1.5 font-medium text-slate-600 dark:text-slate-300 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
                   }
                 >
                   {item.label}
@@ -57,7 +58,7 @@ export default function PublicPageShell({
             })}
             <Link
               href="/"
-              className="ml-1 rounded-lg border border-[#1e3a5f]/20 bg-[#1e3a5f]/5 px-3 py-1.5 font-medium text-[#1e3a5f] transition-colors hover:bg-[#1e3a5f]/10"
+              className="ml-1 rounded-lg border border-[#1e3a5f]/20 dark:border-sky-500/30 bg-[#1e3a5f]/5 dark:bg-sky-500/10 px-3 py-1.5 font-medium text-[#1e3a5f] dark:text-sky-400 transition-colors hover:bg-[#1e3a5f]/10 dark:hover:bg-sky-500/20"
             >
               ऐप खोलें →
             </Link>
@@ -75,14 +76,18 @@ export default function PublicPageShell({
         {children}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-6 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131720]">
+        <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-6 text-xs text-slate-600 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <p>
             © 2026 NavaSanganakah Multiventures · PolyForm Noncommercial 1.0.0 (source-available)
           </p>
           <div className="flex flex-wrap items-center gap-4">
             {NAV_LINKS.map((item) => (
-              <Link key={item.href} href={item.href} className="hover:text-[#1e3a5f] hover:underline">
+              <Link
+                key={item.href}
+                href={item.href}
+                className="hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:underline"
+              >
                 {item.label}
               </Link>
             ))}
