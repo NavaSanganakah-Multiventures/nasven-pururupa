@@ -185,10 +185,19 @@ export function NasvenAuthProvider({ children }: { children: ReactNode }) {
   const signOutNasven = useCallback(async () => {
     setAuthError(null);
     try {
-      await fetch('/api/auth/logout', {
+      const resp = await fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'include',
       });
+      if (!resp.ok) {
+        setAuthError(
+          'सर्वर सत्र पूरी तरह समाप्त नहीं हो सका। कृपया साझा डिवाइस पर ब्राउज़र बंद कर दें।'
+        );
+      }
+    } catch {
+      setAuthError(
+        'लॉगआउट अनुरोध सर्वर तक नहीं पहुँच सका। कृपया इंटरनेट जाँचें या ब्राउज़र बंद कर दें।'
+      );
     } finally {
       setUser(null);
     }

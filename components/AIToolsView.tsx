@@ -432,9 +432,48 @@ export function AIToolsView({
           </button>
 
           {ttsAudioUrl && (
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                AI वॉइसओवर तैयार है और सक्रिय प्रोजेक्ट की मीडिया लाइब्रेरी में जोड़ दिया गया है।
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  AI वॉइसओवर तैयार है और सक्रिय प्रोजेक्ट की मीडिया लाइब्रेरी में जोड़ दिया गया है।
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      if (!ttsAudioUrl.startsWith('data:audio/')) return;
+                      const commaIdx = ttsAudioUrl.indexOf(',');
+                      if (commaIdx < 0) return;
+                      const b64 = ttsAudioUrl.slice(commaIdx + 1);
+                      const bin = window.atob(b64);
+                      const bytes = new Uint8Array(bin.length);
+                      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                      const blob = new Blob([bytes], { type: 'application/octet-stream' });
+                      const objUrl = URL.createObjectURL(blob);
+                      const parsed = new URL(objUrl);
+                      if (parsed.protocol !== 'blob:' || parsed.origin !== window.location.origin) {
+                        URL.revokeObjectURL(objUrl);
+                        return;
+                      }
+                      const a = document.createElement('a');
+                      a.href = parsed.toString();
+                      a.download = `pururupa-voiceover-${Date.now()}.wav`;
+                      a.rel = 'noopener noreferrer';
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      window.setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+                    } catch {
+                      setTtsError('वॉइसओवर फ़ाइल डाउनलोड नहीं हो सकी।');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
+                >
+                  WAV डाउनलोड करें
+                </button>
+              </div>
+              <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                नोट: सुरक्षा के कारण जेनरेट किया गया ऑडियो अभी क्लाउड Firestore में सहेजा नहीं जाता — स्थायी रूप से रखने के लिए कृपया WAV डाउनलोड कर लें।
               </p>
               <audio controls src={ttsAudioUrl} className="w-full" />
             </div>
