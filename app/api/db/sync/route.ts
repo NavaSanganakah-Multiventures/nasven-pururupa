@@ -328,7 +328,7 @@ export async function POST(request: NextRequest) {
         }
         const rawCurRev = existing.data()?.revision;
         const curRev = typeof rawCurRev === 'number' && Number.isFinite(rawCurRev) ? rawCurRev : 0;
-        if (payload.revision < curRev) {
+        if (payload.revision <= curRev) {
           return { conflict: true as const, currentRevision: curRev };
         }
         tx.update(ref, {
@@ -353,14 +353,20 @@ export async function POST(request: NextRequest) {
     if (data.action === 'delete_project') {
       const safeId = toSafeFirestoreId(data.projectId, 'proj');
       const projectRef = userRef.collection('projects').doc(safeId);
-      const mediaSnap = await projectRef.collection('media').limit(100).get();
-      const batch = admin.db.batch();
-      for (const doc of mediaSnap.docs) {
-        batch.delete(doc.ref);
+      let deletedMediaDocs = 0;
+      while (true) {
+        const mediaSnap = await projectRef.collection('media').limit(400).get();
+        if (mediaSnap.empty) break;
+        const batch = admin.db.batch();
+        for (const doc of mediaSnap.docs) {
+          batch.delete(doc.ref);
+        }
+        await batch.commit();
+        deletedMediaDocs += mediaSnap.size;
+        if (mediaSnap.size < 400) break;
       }
-      batch.delete(projectRef);
-      await batch.commit();
-      return NextResponse.json({ ok: true, id: safeId, deletedMediaDocs: mediaSnap.size });
+      await projectRef.delete();
+      return NextResponse.json({ ok: true, id: safeId, deletedMediaDocs });
     }
 
     if (data.action === 'upsert_job') {
