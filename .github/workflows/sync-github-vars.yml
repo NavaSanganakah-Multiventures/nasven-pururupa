@@ -58,14 +58,15 @@ jobs:
   sync-vars:
     name: Secret Manager से GitHub Variables सिंक
     runs-on: ubuntu-latest
+    environment: production
     if: ${{ inputs.confirm_director_approval == true }}
     timeout-minutes: 5
     steps:
       - name: इनपुट और Bootstrap मान सत्यापित करें
         env:
-          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          PROJECT_ID: ${{ vars.GCP_SECRETS_PROJECT_ID || vars.FIREBASE_PROJECT_ID }}
           WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          WIF_SA: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          WIF_SA: ${{ vars.GCP_SECRETS_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT }}
           SYNC_TOKEN: ${{ secrets.VARIABLES_SYNC_TOKEN }}
           SECRET_NAME: ${{ inputs.secret_name }}
           TARGET_SCOPE: ${{ inputs.target_scope }}
@@ -74,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$PROJECT_ID" ] || [ -z "$WIF_PROVIDER" ] || [ -z "$WIF_SA" ]; then
-            echo "::error::Bootstrap Variables गायब हैं: FIREBASE_PROJECT_ID, GCP_WORKLOAD_IDENTITY_PROVIDER और GCP_SERVICE_ACCOUNT पहले से सेट होने चाहिए।"
+            echo "::error::Bootstrap Variables गायब हैं: (GCP_SECRETS_PROJECT_ID या FIREBASE_PROJECT_ID), GCP_WORKLOAD_IDENTITY_PROVIDER और (GCP_SECRETS_SERVICE_ACCOUNT या GCP_SERVICE_ACCOUNT) पहले से सेट होने चाहिए।"
             exit 1
           fi
           if [ "$DRY_RUN" != "true" ] && [ -z "$SYNC_TOKEN" ]; then
@@ -89,20 +90,20 @@ jobs:
             echo "::error::अमान्य target_environment नाम।"
             exit 1
           fi
-          echo "Bootstrap और इनपुट सत्यापित।"
+          echo "Bootstrap और इनपुट सत्यापित (secrets_project=${PROJECT_ID})।"
 
       - name: Google Cloud प्रमाणीकरण (Workload Identity Federation)
         id: gcp_auth
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          service_account: ${{ vars.GCP_SECRETS_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT }}
           token_format: access_token
           access_token_lifetime: 300s
 
       - name: Secret Manager से JSON कॉन्फ़िग पढ़ें और GitHub Variables अपडेट करें
         env:
-          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          PROJECT_ID: ${{ vars.GCP_SECRETS_PROJECT_ID || vars.FIREBASE_PROJECT_ID }}
           SECRET_NAME: ${{ inputs.secret_name }}
           ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
           GH_TOKEN: ${{ secrets.VARIABLES_SYNC_TOKEN }}
@@ -114,12 +115,12 @@ jobs:
           set -euo pipefail
 
           URL="https://secretmanager.googleapis.com/v1/projects/${PROJECT_ID}/secrets/${SECRET_NAME}/versions/latest:access"
-          RESPONSE="$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer ${ACCESS_TOKEN}" "$URL")"
+          RESPONSE="$(printf 'header = "Authorization: Bearer %s"\n' "$ACCESS_TOKEN" | curl -sS -w '\n%{http_code}' --config - "$URL")"
           HTTP_CODE="$(echo "$RESPONSE" | tail -n1)"
           BODY="$(echo "$RESPONSE" | sed '$d')"
 
           if [ "$HTTP_CODE" -ne 200 ]; then
-            echo "::error::Secret Manager से '${SECRET_NAME}' पढ़ने में विफलता (HTTP ${HTTP_CODE})। कृपया जाँचें कि सीक्रेट मौजूद है और Service Account को roles/secretmanager.secretAccessor मिला है।"
+            echo "::error::Secret Manager से '${SECRET_NAME}' पढ़ने में विफलता (HTTP ${HTTP_CODE})। कृपया जाँचें कि सीक्रेट '${PROJECT_ID}' में मौजूद है और Service Account को roles/secretmanager.secretAccessor मिला है।"
             exit 1
           fi
 
@@ -137,9 +138,10 @@ jobs:
           fi
 
           # केवल गैर-गोपनीय (non-secret) कॉन्फ़िग Variables की सख्त allowlist
-          ALLOWED_KEYS='^(FIREBASE_PROJECT_ID|FIRESTORE_DATABASE_ID|APP_URL|NASVEN_OIDC_ISSUER|NASVEN_OIDC_CLIENT_ID|PURURUPA_EDITION_MODE|PURURUPA_MAX_UPLOAD_MB|PURURUPA_ENABLE_PAID_AI_MODELS)$'
+          ALLOWED_KEYS='^(FIREBASE_PROJECT_ID|FIRESTORE_DATABASE_ID|GCP_SECRETS_PROJECT_ID|APP_URL|NASVEN_OIDC_ISSUER|NASVEN_OIDC_CLIENT_ID|PURURUPA_EDITION_MODE|PURURUPA_MAX_UPLOAD_MB|PURURUPA_ENABLE_PAID_AI_MODELS)$'
 
           TMP_VAL="$(mktemp)"
+          chmod 600 "$TMP_VAL"
           trap 'rm -f "$TMP_VAL"' EXIT
 
           SYNCED_COUNT=0
