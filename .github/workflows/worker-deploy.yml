@@ -85,6 +85,7 @@ jobs:
       - name: Google Cloud प्रमाणीकरण (Workload Identity Federation)
         uses: google-github-actions/auth@v3
         with:
+          project_id: ${{ vars.FIREBASE_PROJECT_ID }}
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
@@ -104,6 +105,9 @@ jobs:
             echo "::error::अमान्य Cloud Run service_name: केवल छोटे अंग्रेज़ी अक्षर, अंक और हाइफ़न स्वीकार हैं।"
             exit 1
           fi
+
+          export CLOUDSDK_CORE_PROJECT="$PROJECT_ID"
+          export CLOUDSDK_BILLING_QUOTA_PROJECT="$PROJECT_ID"
 
           gcloud run deploy "$SERVICE_NAME" \
             --source ./worker \
