@@ -303,7 +303,7 @@ export function AIToolsView({
                 id="assist-task"
                 value={assistTask}
                 onChange={(e) => setAssistTask(e.target.value as typeof assistTask)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-[#1e3a5f] dark:focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
               >
                 <option value="script">लघु वीडियो स्क्रिप्ट बनाएँ</option>
                 <option value="titles">शीर्षक और विवरण सुझाएँ</option>
@@ -323,7 +323,7 @@ export function AIToolsView({
               value={assistPrompt}
               onChange={(e) => setAssistPrompt(e.target.value)}
               placeholder="उदाहरण: हिमालय के गाँवों में सुबह के जीवन पर 30 सेकंड की शांत डॉक्यूमेंट्री स्क्रिप्ट लिखें।"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-[#1e3a5f] dark:focus:border-sky-400 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
             />
           </div>
 
@@ -377,7 +377,7 @@ export function AIToolsView({
                 id="tts-voice"
                 value={ttsVoice}
                 onChange={(e) => setTtsVoice(e.target.value as typeof ttsVoice)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-[#1e3a5f] dark:focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
               >
                 <option value="Kore">Kore (संतुलित स्पष्ट)</option>
                 <option value="Puck">Puck (ऊर्जावान)</option>
@@ -394,7 +394,7 @@ export function AIToolsView({
                 id="tts-lang"
                 value={ttsLang}
                 onChange={(e) => setTtsLang(e.target.value as typeof ttsLang)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-[#1e3a5f] dark:focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
               >
                 <option value="hi-IN">हिंदी (भारत)</option>
                 <option value="en-US">English (US)</option>
@@ -413,7 +413,7 @@ export function AIToolsView({
               value={ttsText}
               onChange={(e) => setTtsText(e.target.value)}
               placeholder="उदाहरण: नमस्ते, नस्वेन पुरुरूपा में आपका स्वागत है।"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-[#1e3a5f] dark:focus:border-sky-400 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
             />
           </div>
 

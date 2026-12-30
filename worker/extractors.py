@@ -18,6 +18,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,11 @@ MAX_DIRECT_UPLOAD_BYTES = 30 * 1024 * 1024  # 30 MiB (safe margin under Cloud Ru
 MAX_EXTRACT_BYTES = MAX_DIRECT_UPLOAD_BYTES
 MAX_STORAGE_EXTRACT_BYTES = 50 * 1024 * 1024  # 50 MiB ceiling for Phase 2 Firebase Storage (storage_path)
 MAX_AUDIO_SNIPPET_SECONDS = 60
+MAX_WAV_SNIPPET_BYTES = 2 * 1024 * 1024  # 60s * 16kHz * 16-bit mono PCM (~1.92 MB)
+MAX_IMAGE_PIXELS = 40_000_000  # 40 MP cap to prevent decompression bombs on 1 GiB Cloud Run
+MAX_DOCX_ENTRIES = 1_000
+MAX_DOCX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # 50 MiB uncompressed ceiling
+MAX_DOCX_PARAGRAPHS = 5_000
 DIRECT_UPLOAD_LIMIT_ERROR = (
     "सीधे HTTP/1 अपलोड की सीमा 30 MiB है (Cloud Run 32 MiB HTTP/1 सीमा के कारण)। "
     "30–50 MB की फ़ाइलों के लिए Phase 2 में Firebase Storage (storage_path) का उपयोग होगा।"
@@ -39,6 +46,26 @@ AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"}
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
 DOCX_EXTENSIONS = {".docx"}
 PDF_EXTENSIONS = {".pdf"}
+
+
+def _safe_remove(path: str) -> None:
+    """Removes a temp file without letting cleanup OSErrors mask caller errors."""
+    if not path:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _sanitize_media_suffix(suffix: str, kind: str = "video") -> str:
+    """Allowlists audio/video temp suffixes even when detected via MIME header."""
+    normalized = (suffix or "").strip().lower()
+    if normalized and not normalized.startswith("."):
+        normalized = f".{normalized}"
+    if normalized in VIDEO_EXTENSIONS or normalized in AUDIO_EXTENSIONS:
+        return normalized
+    return ".wav" if kind == "audio" else ".mp4"
 
 
 def chunk_text(
@@ -103,6 +130,8 @@ def _probe_media_metadata(file_path: str) -> dict[str, Any]:
         ffprobe,
         "-v",
         "quiet",
+        "-protocol_whitelist",
+        "file,pipe",
         "-print_format",
         "json",
         "-show_format",
@@ -110,7 +139,15 @@ def _probe_media_metadata(file_path: str) -> dict[str, Any]:
         file_path,
     ]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
+        # ffprobe does not accept -nostdin; stdin=DEVNULL closes stdin cleanly.
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+            check=False,
+        )
     except (subprocess.TimeoutExpired, OSError):
         return {"ffprobe_available": True, "probe_ok": False}
 
@@ -179,16 +216,15 @@ def extract_audio_snippet_wav(
     if not ffmpeg:
         return None
 
-    normalized_suffix = suffix.lower() if suffix else ".mp4"
-    if not normalized_suffix.startswith("."):
-        normalized_suffix = f".{normalized_suffix}"
-    if (
-        normalized_suffix not in VIDEO_EXTENSIONS
-        and normalized_suffix not in AUDIO_EXTENSIONS
-    ):
-        normalized_suffix = ".mp4"
-
-    safe_seconds = min(max(int(max_seconds), 1), MAX_AUDIO_SNIPPET_SECONDS)
+    normalized_suffix = _sanitize_media_suffix(suffix, kind="video")
+    if isinstance(max_seconds, bool):
+        parsed_seconds = MAX_AUDIO_SNIPPET_SECONDS
+    else:
+        try:
+            parsed_seconds = int(max_seconds)
+        except (TypeError, ValueError):
+            parsed_seconds = MAX_AUDIO_SNIPPET_SECONDS
+    safe_seconds = min(max(parsed_seconds, 1), MAX_AUDIO_SNIPPET_SECONDS)
     in_path = ""
     out_path = ""
     try:
@@ -201,6 +237,9 @@ def extract_audio_snippet_wav(
         cmd = [
             ffmpeg,
             "-y",
+            "-nostdin",
+            "-protocol_whitelist",
+            "file,pipe",
             "-i",
             in_path,
             "-vn",
@@ -215,6 +254,7 @@ def extract_audio_snippet_wav(
         proc = subprocess.run(
             cmd,
             capture_output=True,
+            stdin=subprocess.DEVNULL,
             timeout=30,
             check=False,
             shell=False,
@@ -226,13 +266,15 @@ def extract_audio_snippet_wav(
         ):
             return None
         with open(out_path, "rb") as f:
-            return f.read()
+            wav_bytes = f.read(MAX_WAV_SNIPPET_BYTES + 1)
+        if len(wav_bytes) > MAX_WAV_SNIPPET_BYTES:
+            return None
+        return wav_bytes
     except (subprocess.TimeoutExpired, OSError):
         return None
     finally:
         for path in (in_path, out_path):
-            if path and os.path.exists(path):
-                os.remove(path)
+            _safe_remove(path)
 
 
 def extract_content(
@@ -271,39 +313,124 @@ def extract_content(
 
     elif kind == "pdf":
         from pypdf import PdfReader  # type: ignore[import-not-found]
+        from pypdf.errors import (  # type: ignore[import-not-found]
+            FileNotDecryptedError,
+            PdfReadError,
+        )
 
-        reader = PdfReader(io.BytesIO(data))
-        metadata["page_count"] = len(reader.pages)
-        parts: list[str] = []
-        total_len = 0
-        for page in reader.pages:
-            page_text = page.extract_text() or ""
-            parts.append(page_text)
-            total_len += len(page_text)
-            if total_len >= MAX_TEXT_CHARS:
-                truncated = True
-                break
-        text = "\n\n".join(parts)
+        try:
+            reader = PdfReader(io.BytesIO(data))
+            if getattr(reader, "is_encrypted", False):
+                raise ValueError("एन्क्रिप्टेड/पासवर्ड-सुरक्षित PDF फ़ाइल समर्थित नहीं है।")
+            metadata["page_count"] = len(reader.pages)
+            parts: list[str] = []
+            total_len = 0
+            for page in reader.pages:
+                sep_len = 2 if parts else 0
+                remaining = MAX_TEXT_CHARS - total_len - sep_len
+                if remaining <= 0:
+                    truncated = True
+                    break
+                page_text = page.extract_text() or ""
+                if len(page_text) > remaining:
+                    parts.append(page_text[:remaining])
+                    total_len += sep_len + remaining
+                    truncated = True
+                    break
+                parts.append(page_text)
+                total_len += sep_len + len(page_text)
+            text = "\n\n".join(parts)
+        except ValueError:
+            raise
+        except (PdfReadError, FileNotDecryptedError, KeyError, OSError, TypeError) as exc:
+            raise ValueError("PDF फ़ाइल अमान्य या क्षतिग्रस्त है।") from exc
 
     elif kind == "docx":
-        from docx import Document  # type: ignore[import-not-found]
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                infos = archive.infolist()
+                if len(infos) > MAX_DOCX_ENTRIES:
+                    raise ValueError("DOCX फ़ाइल में अत्यधिक आंतरिक प्रविष्टियाँ हैं।")
+                total_uncompressed = 0
+                for info in infos:
+                    if info.file_size < 0:
+                        raise ValueError("DOCX फ़ाइल की सामग्री अमान्य है।")
+                    total_uncompressed += info.file_size
+                    if total_uncompressed > MAX_DOCX_UNCOMPRESSED_BYTES:
+                        raise ValueError(
+                            "DOCX फ़ाइल अनकंप्रेस होने पर 50 MiB की सुरक्षित सीमा से अधिक है।"
+                        )
+        except ValueError:
+            raise
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError) as exc:
+            raise ValueError("DOCX फ़ाइल अमान्य या क्षतिग्रस्त है।") from exc
 
-        doc = Document(io.BytesIO(data))
-        paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
-        metadata["paragraph_count"] = len(paragraphs)
-        text = "\n".join(paragraphs)
+        from docx import Document  # type: ignore[import-not-found]
+        from docx.opc.exceptions import PackageNotFoundError  # type: ignore[import-not-found]
+
+        try:
+            doc = Document(io.BytesIO(data))
+            paragraphs: list[str] = []
+            total_len = 0
+            for idx, para in enumerate(doc.paragraphs):
+                if idx >= MAX_DOCX_PARAGRAPHS:
+                    truncated = True
+                    break
+                para_text = para.text
+                if not para_text.strip():
+                    continue
+                sep_len = 1 if paragraphs else 0
+                remaining = MAX_TEXT_CHARS - total_len - sep_len
+                if remaining <= 0:
+                    truncated = True
+                    break
+                if len(para_text) > remaining:
+                    paragraphs.append(para_text[:remaining])
+                    total_len += sep_len + remaining
+                    truncated = True
+                    break
+                paragraphs.append(para_text)
+                total_len += sep_len + len(para_text)
+            metadata["paragraph_count"] = len(paragraphs)
+            text = "\n".join(paragraphs)
+        except ValueError:
+            raise
+        except Exception as exc:
+            # python-docx uses lxml, which raises XMLSyntaxError/LxmlError outside stdlib ET.ParseError.
+            err_name = type(exc).__name__
+            if isinstance(
+                exc,
+                (PackageNotFoundError, zipfile.BadZipFile, ET.ParseError, KeyError, OSError, TypeError),
+            ) or err_name in {"XMLSyntaxError", "LxmlError"}:
+                raise ValueError("DOCX फ़ाइल पार्स नहीं हो सकी (अमान्य या क्षतिग्रस्त प्रारूप)।") from exc
+            raise
 
     elif kind == "image":
+        import PIL  # type: ignore[import-not-found]
         from PIL import Image  # type: ignore[import-not-found]
 
-        with Image.open(io.BytesIO(data)) as img:
-            metadata["width"] = img.width
-            metadata["height"] = img.height
-            metadata["format"] = img.format
-            metadata["mode"] = img.mode
+        Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+        try:
+            with Image.open(io.BytesIO(data)) as img:
+                if img.width <= 0 or img.height <= 0 or (img.width * img.height) > MAX_IMAGE_PIXELS:
+                    raise ValueError("इमेज का रिज़ॉल्यूशन सुरक्षित सीमा (40 MP) से अधिक है।")
+                metadata["width"] = img.width
+                metadata["height"] = img.height
+                metadata["format"] = img.format
+                metadata["mode"] = img.mode
+        except ValueError:
+            raise
+        except (
+            PIL.UnidentifiedImageError,
+            Image.DecompressionBombError,
+            OSError,
+            SyntaxError,
+            TypeError,
+        ) as exc:
+            raise ValueError("इमेज फ़ाइल अमान्य, क्षतिग्रस्त, या अत्यधिक बड़ी है।") from exc
 
     elif kind in {"video", "audio"}:
-        suffix = Path(safe_name).suffix.lower() or (".mp4" if kind == "video" else ".wav")
+        suffix = _sanitize_media_suffix(Path(safe_name).suffix, kind=kind)
         tmp_path = ""
         try:
             with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
@@ -311,8 +438,7 @@ def extract_content(
                 tmp_path = tmp.name
             metadata.update(_probe_media_metadata(tmp_path))
         finally:
-            if tmp_path and os.path.exists(tmp_path):
-                os.remove(tmp_path)
+            _safe_remove(tmp_path)
 
     if len(text) > MAX_TEXT_CHARS:
         text = text[:MAX_TEXT_CHARS]

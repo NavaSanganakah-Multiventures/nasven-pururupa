@@ -118,7 +118,7 @@ export async function GET(request: NextRequest) {
             ? info.preferred_username.trim()
             : 'NASVEN उपयोगकर्ता',
       email: typeof info.email === 'string' ? info.email : '',
-      emailVerified: Boolean(info.email_verified),
+      emailVerified: info.email_verified === true,
     };
 
     const sessionId = crypto.randomBytes(32).toString('hex');

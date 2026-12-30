@@ -1,0 +1,9 @@
+test_*.py
+README.md
+docker-compose.yml
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.env
+.env.*

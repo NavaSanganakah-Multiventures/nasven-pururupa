@@ -17,6 +17,7 @@ import {
   getSession,
   getSessionAsync,
   hashOAuthNonceAsync,
+  isValidOpaqueOAuthToken,
   renderOAuthCallbackHtml,
   saveSession,
   saveSessionAsync,
@@ -24,9 +25,14 @@ import {
   type OAuthFirestoreLike,
 } from './oauth';
 
+function makeHexToken(seed: string): string {
+  return crypto.createHash('sha256').update(seed, 'utf8').digest('hex');
+}
+
 function createMockFirestore() {
   const collections = new Map<string, Map<string, Record<string, unknown>>>();
   let transactionCalls = 0;
+  let getCalls = 0;
   let throwOnTransaction: Error | null = null;
   let throwOnGet: Error | null = null;
 
@@ -43,6 +49,7 @@ function createMockFirestore() {
     _col: colName,
     _id: docId,
     async get() {
+      getCalls += 1;
       if (throwOnGet) throw throwOnGet;
       const doc = getCollection(colName).get(docId);
       return {
@@ -89,6 +96,7 @@ function createMockFirestore() {
     collections,
     getCollection,
     getTransactionCalls: () => transactionCalls,
+    getGetCalls: () => getCalls,
     setThrowOnTransaction: (err: Error | null) => {
       throwOnTransaction = err;
     },
@@ -190,6 +198,35 @@ test('oauth async: falls back to in-memory Maps when Admin Firestore is unconfig
   assert.equal(await getSessionAsync(sid), null);
 });
 
+test('oauth async: rejects invalid or oversized tokens before scrypt or Firestore lookup', async () => {
+  const validToken = makeHexToken('valid-hex-token');
+  assert.equal(isValidOpaqueOAuthToken(validToken), true);
+  assert.equal(isValidOpaqueOAuthToken(validToken.toUpperCase()), false);
+  assert.equal(isValidOpaqueOAuthToken('short'), false);
+  assert.equal(isValidOpaqueOAuthToken('a'.repeat(1024)), false);
+
+  const mock = createMockFirestore();
+  const store = createFirestoreOAuthStore(mock.db);
+
+  assert.equal(await getSessionAsync('invalid-cookie', store), null);
+  assert.equal(await getSessionAsync('f'.repeat(2048), store), null);
+  assert.equal(await deleteSessionAsync('invalid-cookie', store), null);
+  assert.equal((await consumeOAuthStateAsync('invalid-state', validToken, store)).ok, false);
+  assert.equal(mock.getGetCalls(), 0);
+  assert.equal(mock.getTransactionCalls(), 0);
+
+  await assert.rejects(() =>
+    saveSessionAsync(
+      'invalid-session-id',
+      {
+        accessToken: 'synthetic-access-token',
+        user: { sub: 'usr_bad', name: 'Bad', email: 'bad@example.com', emailVerified: true },
+      },
+      store
+    )
+  );
+});
+
 test('oauth async: Firestore store hashes doc IDs, consumes state atomically, and checks expiration', async () => {
   const mock = createMockFirestore();
   const store = createFirestoreOAuthStore(mock.db);
@@ -211,19 +248,20 @@ test('oauth async: Firestore store hashes doc IDs, consumes state atomically, an
   assert.equal(replay.ok, false);
 
   // Expired state stored with epoch ms must be deleted and fail
-  const expiredState = 'expired_raw_state_token';
+  const expiredState = makeHexToken('expired_raw_state_token');
+  const expiredNonce = makeHexToken('nonce-expired');
   const expiredStateDocId = await deriveOAuthDocId(expiredState);
   statesCol.set(expiredStateDocId, {
-    nonceHash: await hashOAuthNonceAsync('nonce-expired'),
+    nonceHash: await hashOAuthNonceAsync(expiredNonce),
     codeVerifier,
     expiresAt: Date.now() - 5_000,
   });
-  const expiredResult = await consumeOAuthStateAsync(expiredState, 'nonce-expired', store);
+  const expiredResult = await consumeOAuthStateAsync(expiredState, expiredNonce, store);
   assert.equal(expiredResult.ok, false);
   assert.equal(statesCol.has(expiredStateDocId), false);
 
   // Session saved without idToken omits undefined field and uses scrypt doc ID
-  const sid = 'raw_session_token_abc123';
+  const sid = makeHexToken('raw_session_token_abc123');
   const expectedSessionDocId = await deriveOAuthDocId(sid);
   await saveSessionAsync(
     sid,
@@ -243,7 +281,7 @@ test('oauth async: Firestore store hashes doc IDs, consumes state atomically, an
   assert.equal(activeSession?.user.sub, 'usr_fs');
 
   // Expired session with plain epoch ms is deleted on read
-  const expiredSid = 'expired_raw_session_token';
+  const expiredSid = makeHexToken('expired_raw_session_token');
   const expiredSidDocId = await deriveOAuthDocId(expiredSid);
   sessionsCol.set(expiredSidDocId, {
     accessToken: 'expired-token',
@@ -270,11 +308,15 @@ test('oauth async: Firestore errors fail closed and redact secrets in logs', asy
 
   try {
     mock.setThrowOnTransaction(new Error('Upstream error Bearer verySecretTokenValue12345'));
-    const stateRes = await consumeOAuthStateAsync('some-state', 'some-nonce', store);
+    const stateRes = await consumeOAuthStateAsync(
+      makeHexToken('err-state'),
+      makeHexToken('err-nonce'),
+      store
+    );
     assert.equal(stateRes.ok, false);
 
     mock.setThrowOnGet(new Error('Read failed with AIzaSyFakeKeyForTesting1234567890'));
-    const sessionRes = await getSessionAsync('some-session', store);
+    const sessionRes = await getSessionAsync(makeHexToken('err-session'), store);
     assert.equal(sessionRes, null);
 
     const joined = logged.join('\n');

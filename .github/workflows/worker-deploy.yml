@@ -118,6 +118,7 @@ jobs:
             --max-instances 2 \
             --cpu "$CPU" \
             --memory "$MEMORY" \
+            --concurrency 4 \
             --timeout 300 \
             --set-env-vars "PURURUPA_ENABLE_PAID_WORKER_MODELS=false" \
             --quiet
@@ -127,5 +128,5 @@ jobs:
           echo "- **Service:** \`$SERVICE_NAME\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Region:** \`$REGION\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **URL:** \`$WORKER_URL\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Scale:** \`min-instances=0\`, \`max-instances=2\`, \`PURURUPA_ENABLE_PAID_WORKER_MODELS=false\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **अगला चरण:** \`apphosting.yaml\` में \`PURURUPA_WORKER_URL\` और \`PURURUPA_WORKER_USE_IAM_TOKEN: \"true\"\` जोड़ें, तथा App Hosting सर्विस अकाउंट को \`roles/run.invoker\` दें।" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Scale:** \`min-instances=0\`, \`max-instances=2\`, \`concurrency=4\`, \`PURURUPA_ENABLE_PAID_WORKER_MODELS=false\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **अगला चरण:** पुष्टि करें कि \`apphosting.yaml\` का \`PURURUPA_WORKER_URL\` ऊपर दिए URL से मेल खाता है और App Hosting सर्विस अकाउंट को \`roles/run.invoker\` प्राप्त है।" >> "$GITHUB_STEP_SUMMARY"

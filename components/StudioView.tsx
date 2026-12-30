@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   Crop,
   Download,
@@ -56,6 +57,7 @@ interface StudioViewProps {
   project: Project;
   locale: Locale;
   saveState: 'idle' | 'saving' | 'saved';
+  dbError?: string | null;
   onUpdateProject: (updated: Project) => void;
   onPersistBlob: (assetId: string, file: Blob) => Promise<string | null>;
   onDeleteBlob: (blobKey: string) => Promise<void>;
@@ -98,6 +100,7 @@ export function StudioView({
   project,
   locale,
   saveState,
+  dbError,
   onUpdateProject,
   onPersistBlob,
   onDeleteBlob,
@@ -522,7 +525,16 @@ export function StudioView({
         probe.onloadedmetadata = () =>
           resolve(Number.isFinite(probe.duration) ? probe.duration : 10);
         probe.onerror = () => resolve(10);
-        probe.src = url;
+        try {
+          const parsedUrl = new URL(url);
+          if (parsedUrl.protocol === 'blob:' && parsedUrl.origin === window.location.origin) {
+            probe.src = parsedUrl.toString();
+          } else {
+            resolve(10);
+          }
+        } catch {
+          resolve(10);
+        }
       });
     }
 
@@ -664,18 +676,28 @@ export function StudioView({
                 updatedAt: new Date().toISOString(),
               })
             }
-            className="bg-transparent text-lg font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-[#1e3a5f] rounded px-1 -ml-1 max-w-full"
+            className="bg-transparent text-lg font-semibold text-slate-900 dark:text-slate-100 rounded px-1 -ml-1 max-w-full focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
           />
-          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 flex items-center gap-2">
+          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 flex flex-wrap items-center gap-2">
             <span>
               {project.edit.aspectRatio} · {project.edit.outputWidth}px · {project.subtitles.length}{' '}
               {locale === 'hi' ? 'सबटाइटल क्यू' : 'cues'}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-              <Check className="h-3 w-3" aria-hidden="true" />
-              {saveState === 'saving' ? t(locale, 'saving') : t(locale, 'savedLocal')}
-            </span>
+            {dbError ? (
+              <span
+                title={dbError}
+                className="inline-flex items-center gap-1 text-red-700 dark:text-red-400 font-medium"
+              >
+                <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {t(locale, 'dbError')}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {saveState === 'saving' ? t(locale, 'saving') : t(locale, 'savedLocal')}
+              </span>
+            )}
           </p>
         </div>
 
@@ -740,7 +762,10 @@ export function StudioView({
               type="file"
               accept="image/*,video/*,audio/*,.srt,.vtt"
               className="sr-only"
-              onChange={(e) => handleFileUpload(e.target.files)}
+              onChange={(e) => {
+                void handleFileUpload(e.target.files);
+                e.target.value = '';
+              }}
             />
           </label>
 
@@ -1076,7 +1101,7 @@ export function StudioView({
                   id="resize-width"
                   value={project.edit.outputWidth}
                   onChange={(e) => updateEdit({ outputWidth: Number(e.target.value) })}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-[#1e3a5f] focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
                 >
                   <option value={720}>720 px</option>
                   <option value={1080}>1080 px</option>
@@ -1142,7 +1167,7 @@ export function StudioView({
                     value={newCueText}
                     onChange={(e) => setNewCueText(e.target.value)}
                     placeholder={locale === 'hi' ? 'सबटाइटल पंक्ति लिखें…' : 'Write caption line…'}
-                    className="min-w-0 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-[#1e3a5f] focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
                   />
                   <button type="submit" aria-label="Add subtitle" className="rounded-lg bg-[#1e3a5f] dark:bg-sky-500 p-2 text-white dark:text-slate-950 shrink-0">
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1171,7 +1196,7 @@ export function StudioView({
                         aria-label="Edit subtitle text"
                         value={cue.text}
                         onChange={(e) => handleUpdateCue(cue.id, { text: e.target.value })}
-                        className="w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:border-[#1e3a5f] focus:outline-none"
+                        className="w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
                       />
                     </div>
                   ))

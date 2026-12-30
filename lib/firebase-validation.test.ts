@@ -23,6 +23,11 @@ test('firebase-validation: validates and sanitizes Firestore document IDs', () =
 
   const cleaned = toSafeFirestoreId('bad$path/with spaces!!');
   assert.equal(isValidFirestoreId(cleaned), true);
+  assert.equal(toSafeFirestoreId('proj_himalayan_1'), 'proj_himalayan_1');
+  assert.notEqual(toSafeFirestoreId('user/one'), toSafeFirestoreId('user?one'));
+  const longPrefix = 'u'.repeat(BP_LIMITS.ID_MAX + 5);
+  assert.notEqual(toSafeFirestoreId(`${longPrefix}a`), toSafeFirestoreId(`${longPrefix}b`));
+  assert.equal(isValidFirestoreId(toSafeFirestoreId(`${longPrefix}a`)), true);
 });
 
 test('firebase-validation: enforces blueprint limits on user profile and consent event', () => {
@@ -75,8 +80,57 @@ test('firebase-validation: strips blob/data URLs and caps subtitles/media in pro
   assert.equal(sanitized.subtitles[0].text.length, BP_LIMITS.SUBTITLE_TEXT_MAX);
   assert.equal(sanitized.mediaItems[0].url, '');
   assert.equal(sanitized.mediaItems[1].url, '');
-  assert.equal(sanitized.mediaItems[2].url, '/assets/himalayan-dawn.jpg');
+  assert.equal(sanitized.mediaItems[2].url, '');
+  assert.equal(sanitized.isDemo, false);
   assert.ok(sanitized.mediaItems[0].storagePath.startsWith('users/user_abc/'));
+});
+
+test('firebase-validation: enforces https-only URLs, blocks traversal, and handles malformed arrays/nulls', () => {
+  const starter = createStarterProjects()[0];
+  const hostile = {
+    ...starter,
+    isDemo: true,
+    media: [
+      { ...starter.media[0], id: 'https_ok', url: 'https://pururupa.nasven.com/media/clip.mp4' },
+      { ...starter.media[0], id: 'js_bad', url: 'JAVASCRIPT:alert(1)' },
+      { ...starter.media[0], id: 'vb_bad', url: 'vbscript:msgbox(1)' },
+      { ...starter.media[0], id: 'blob_upper', url: ' BLOB:https://pururupa.nasven.com/id' },
+      { ...starter.media[0], id: 'data_upper', url: 'DATA:image/svg+xml;base64,AAAA' },
+      { ...starter.media[0], id: 'http_bad', url: 'http://example.com/file.mp4' },
+      { ...starter.media[0], id: 'trav_bad', storagePath: 'users/user_1/../user_2/secret.mp4' },
+      { ...starter.media[0], id: 'enc_trav', storagePath: 'users/user_1/%2e%2e/user_2/secret.mp4' },
+      null,
+    ],
+    subtitles: [null, { id: 'ok_cue', startSec: 0, endSec: 2, text: 'hello' }],
+  } as unknown as typeof starter;
+
+  const sanitized = sanitizeProjectPayload('user_1', hostile);
+  assert.equal(sanitized.isDemo, false);
+  assert.equal(sanitized.mediaItems.length, 8);
+  assert.equal(sanitized.mediaItems[0].url, 'https://pururupa.nasven.com/media/clip.mp4');
+  assert.equal(sanitized.mediaItems[1].url, '');
+  assert.equal(sanitized.mediaItems[2].url, '');
+  assert.equal(sanitized.mediaItems[3].url, '');
+  assert.equal(sanitized.mediaItems[4].url, '');
+  assert.equal(sanitized.mediaItems[5].url, '');
+  assert.equal(sanitized.mediaItems[6].storagePath, 'users/user_1/local/trav_bad');
+  assert.equal(sanitized.mediaItems[7].storagePath, 'users/user_1/local/enc_trav');
+  assert.equal(sanitized.subtitles.length, 1);
+
+  const nonArray = sanitizeProjectPayload('user_1', {
+    ...starter,
+    media: 'not-an-array',
+    subtitles: 'not-an-array',
+  } as unknown as typeof starter);
+  assert.deepEqual(nonArray.mediaItems, []);
+  assert.deepEqual(nonArray.subtitles, []);
+
+  const mediaDoc = sanitizeMediaDocPayload('user_1', 'proj_1', {
+    ...starter.media[0],
+    id: 'trav_doc',
+    storagePath: 'users/user_1/../other/file.mp4',
+  });
+  assert.equal(mediaDoc.storagePath, 'users/user_1/local/trav_doc');
 });
 
 test('firebase-validation: sanitizes media docs and jobs cleanly', () => {

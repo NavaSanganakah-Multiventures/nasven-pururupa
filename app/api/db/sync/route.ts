@@ -103,11 +103,26 @@ export async function GET(request: NextRequest) {
 
   try {
     const userRef = admin.db.collection('users').doc(owner.ownerId);
+    const queryNewest = async (
+      colRef: FirebaseFirestore.CollectionReference,
+      orderField: 'updatedAt' | 'createdAt',
+      maxDocs: number
+    ) => {
+      try {
+        return await colRef.orderBy(orderField, 'desc').limit(maxDocs).get();
+      } catch (err) {
+        const code = (err as { code?: unknown })?.code;
+        if (code === 9 || code === 'failed-precondition') {
+          return await colRef.limit(maxDocs).get();
+        }
+        throw err;
+      }
+    };
     const [profileSnap, projectsSnap, jobsSnap, consentSnap] = await Promise.all([
       userRef.get(),
-      userRef.collection('projects').limit(50).get(),
-      userRef.collection('jobs').limit(50).get(),
-      userRef.collection('consentHistory').limit(30).get(),
+      queryNewest(userRef.collection('projects'), 'updatedAt', 50),
+      queryNewest(userRef.collection('jobs'), 'createdAt', 50),
+      queryNewest(userRef.collection('consentHistory'), 'createdAt', 30),
     ]);
 
     const profileData = profileSnap.exists ? profileSnap.data() : null;
@@ -280,14 +295,18 @@ export async function POST(request: NextRequest) {
     if (data.action === 'record_consent') {
       const safeId = toSafeFirestoreId(data.event.id, 'consent');
       const payload = sanitizeConsentEventPayload(owner.ownerId, data.event);
-      // Immutable audit log: create only, never overwrite
+      // Immutable audit log: atomic create-only, never overwrite existing entry
       const ref = userRef.collection('consentHistory').doc(safeId);
-      const existing = await ref.get();
-      if (!existing.exists) {
-        await ref.set({
+      try {
+        await ref.create({
           ...payload,
           createdAt: FieldValue.serverTimestamp(),
         });
+      } catch (err) {
+        const code = (err as { code?: unknown })?.code;
+        if (code !== 6 && code !== 'already-exists') {
+          throw err;
+        }
       }
       return NextResponse.json({ ok: true, id: safeId });
     }
@@ -324,101 +343,155 @@ export async function POST(request: NextRequest) {
       const safeId = toSafeFirestoreId(String(rawJob.id || ''), 'job');
       const payload = sanitizeJobPayload(owner.ownerId, rawJob);
       const ref = userRef.collection('jobs').doc(safeId);
-      const existing = await ref.get();
-      if (!existing.exists) {
-        await ref.set({
-          ...payload,
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-      } else {
+      const outcome = await admin.db.runTransaction(async (tx) => {
+        const existing = await tx.get(ref);
+        if (!existing.exists) {
+          tx.set(ref, {
+            ...payload,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+          return { immutable: false };
+        }
         const curStatus = existing.data()?.status;
         if (curStatus === 'completed' || curStatus === 'cancelled') {
-          return NextResponse.json({ ok: true, id: safeId, immutable: true });
+          return { immutable: true };
         }
-        await ref.update({
+        tx.update(ref, {
           status: payload.status,
           progress: payload.progress,
           attempts: payload.attempts,
           errorMessage: payload.errorMessage,
           updatedAt: FieldValue.serverTimestamp(),
         });
-      }
-      return NextResponse.json({ ok: true, id: safeId });
+        return { immutable: false };
+      });
+      return NextResponse.json(
+        outcome.immutable ? { ok: true, id: safeId, immutable: true } : { ok: true, id: safeId }
+      );
     }
 
     if (data.action === 'delete_job') {
       const safeId = toSafeFirestoreId(data.jobId, 'job');
       const ref = userRef.collection('jobs').doc(safeId);
-      const existing = await ref.get();
-      const status = existing.data()?.status;
-      if (existing.exists && (status === 'completed' || status === 'failed' || status === 'cancelled')) {
-        await ref.delete();
-      }
+      await admin.db.runTransaction(async (tx) => {
+        const existing = await tx.get(ref);
+        const status = existing.data()?.status;
+        if (
+          existing.exists &&
+          (status === 'completed' || status === 'failed' || status === 'cancelled')
+        ) {
+          tx.delete(ref);
+        }
+      });
       return NextResponse.json({ ok: true, id: safeId });
     }
 
-    // push_workspace — batched atomic sync for initial local -> Firestore migration
-    const batch = admin.db.batch();
+    // push_workspace — transactional sync preserving existing createdAt and terminal job immutability
     const profilePayload = sanitizeUserProfilePayload(owner.ownerId, {
       ...data.preferences,
       authMode: 'official-nasven-oidc',
       consentUpdatedAt: null,
       consentHistory: [],
     });
-    const profileSnap = await userRef.get();
-    if (!profileSnap.exists) {
-      batch.set(userRef, {
-        ...profilePayload,
-        consentUpdatedAt: FieldValue.serverTimestamp(),
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    } else {
-      batch.update(userRef, {
-        displayName: profilePayload.displayName,
-        locale: profilePayload.locale,
-        theme: profilePayload.theme,
-        aiRightsConfirmed: profilePayload.aiRightsConfirmed,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    }
 
+    const projectMap = new Map<string, ReturnType<typeof sanitizeProjectPayload>>();
     for (const rawProj of data.projects) {
       const proj = rawProj as unknown as Project;
       const safeId = toSafeFirestoreId(String(proj.id || ''), 'proj');
-      const payload = sanitizeProjectPayload(owner.ownerId, proj);
-      batch.set(
-        userRef.collection('projects').doc(safeId),
-        {
-          ...payload,
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
+      projectMap.set(safeId, sanitizeProjectPayload(owner.ownerId, proj));
     }
 
+    const jobMap = new Map<string, ReturnType<typeof sanitizeJobPayload>>();
     for (const rawJob of data.jobs) {
       const job = rawJob as unknown as ProcessingJob;
       const safeId = toSafeFirestoreId(String(job.id || ''), 'job');
-      const payload = sanitizeJobPayload(owner.ownerId, job);
-      batch.set(
-        userRef.collection('jobs').doc(safeId),
-        {
-          ...payload,
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
+      jobMap.set(safeId, sanitizeJobPayload(owner.ownerId, job));
     }
 
-    await batch.commit();
+    const projectEntries = Array.from(projectMap.entries()).map(([safeId, payload]) => ({
+      ref: userRef.collection('projects').doc(safeId),
+      payload,
+    }));
+    const jobEntries = Array.from(jobMap.entries()).map(([safeId, payload]) => ({
+      ref: userRef.collection('jobs').doc(safeId),
+      payload,
+    }));
+
+    const skippedImmutableJobs = await admin.db.runTransaction(async (tx) => {
+      const [profileSnap, projectSnaps, jobSnaps] = await Promise.all([
+        tx.get(userRef),
+        Promise.all(projectEntries.map((entry) => tx.get(entry.ref))),
+        Promise.all(jobEntries.map((entry) => tx.get(entry.ref))),
+      ]);
+
+      if (!profileSnap.exists) {
+        tx.set(userRef, {
+          ...profilePayload,
+          consentUpdatedAt: FieldValue.serverTimestamp(),
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      } else {
+        tx.update(userRef, {
+          displayName: profilePayload.displayName,
+          locale: profilePayload.locale,
+          theme: profilePayload.theme,
+          aiRightsConfirmed: profilePayload.aiRightsConfirmed,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+
+      for (let i = 0; i < projectEntries.length; i += 1) {
+        const entry = projectEntries[i];
+        const snap = projectSnaps[i];
+        if (!snap.exists) {
+          tx.set(entry.ref, {
+            ...entry.payload,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        } else {
+          tx.update(entry.ref, {
+            ...entry.payload,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      }
+
+      let skipped = 0;
+      for (let i = 0; i < jobEntries.length; i += 1) {
+        const entry = jobEntries[i];
+        const snap = jobSnaps[i];
+        if (!snap.exists) {
+          tx.set(entry.ref, {
+            ...entry.payload,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        } else {
+          const curStatus = snap.data()?.status;
+          if (curStatus === 'completed' || curStatus === 'cancelled') {
+            skipped += 1;
+            continue;
+          }
+          tx.update(entry.ref, {
+            status: entry.payload.status,
+            progress: entry.payload.progress,
+            attempts: entry.payload.attempts,
+            errorMessage: entry.payload.errorMessage,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      }
+      return skipped;
+    });
+
     return NextResponse.json({
       ok: true,
-      syncedProjects: data.projects.length,
-      syncedJobs: data.jobs.length,
+      syncedProjects: projectEntries.length,
+      syncedJobs: jobEntries.length - skippedImmutableJobs,
+      skippedImmutableJobs,
       syncedAt: new Date().toISOString(),
     });
   } catch (err) {

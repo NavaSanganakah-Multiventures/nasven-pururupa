@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
+import sys
+import types
 import unittest
+import zipfile
 from unittest import mock
 
 import extractors
 from extractors import (
     MAX_DIRECT_UPLOAD_BYTES,
+    MAX_TEXT_CHARS,
     chunk_text,
     detect_kind,
     extract_audio_snippet_wav,
@@ -100,12 +105,28 @@ class TestExtractors(unittest.TestCase):
         self.assertEqual(result, b"RIFFmockwav")
         cmd = seen["cmd"]
         self.assertIsInstance(cmd, list)
+        in_idx = cmd.index("-i")
         self.assertEqual(
-            cmd[:3] + cmd[4:-1],
-            ["/usr/bin/ffmpeg", "-y", "-i", "-vn", "-ac", "1", "-ar", "16000", "-t", "45"],
+            cmd[: in_idx + 1] + cmd[in_idx + 2 : -1],
+            [
+                "/usr/bin/ffmpeg",
+                "-y",
+                "-nostdin",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-i",
+                "-vn",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-t",
+                "45",
+            ],
         )
         kwargs = seen["kwargs"]
         self.assertFalse(kwargs["shell"])
+        self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
         self.assertEqual(kwargs["timeout"], 30)
         self.assertFalse(os.path.exists(str(seen["in_path"])))
         self.assertFalse(os.path.exists(str(seen["out_path"])))
@@ -118,6 +139,7 @@ class TestExtractors(unittest.TestCase):
             self.assertTrue(cmd[cmd.index("-i") + 1].endswith(".mp4"))
             self.assertEqual(cmd[cmd.index("-t") + 1], "60")
             self.assertFalse(kwargs["shell"])
+            self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
             return subprocess.CompletedProcess(args=cmd, returncode=1)
 
         with (
@@ -189,6 +211,167 @@ class TestExtractors(unittest.TestCase):
             res_bad_dur = extract_content(b"fake-mp4", "clip.mp4", "video/mp4")
         self.assertTrue(res_bad_dur["metadata"]["probe_ok"])
         self.assertIsNone(res_bad_dur["metadata"]["duration_sec"])
+
+    def test_probe_media_metadata_protocol_whitelist_and_mime_suffix_sanitization(self) -> None:
+        seen: dict[str, object] = {}
+
+        def fake_probe(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            seen["cmd"] = cmd
+            seen["kwargs"] = kwargs
+            return subprocess.CompletedProcess(
+                args=cmd,
+                returncode=0,
+                stdout=json.dumps({"format": {"format_name": "mp4"}, "streams": []}),
+            )
+
+        with (
+            mock.patch.object(extractors.shutil, "which", return_value="/usr/bin/ffprobe"),
+            mock.patch.object(extractors.subprocess, "run", side_effect=fake_probe),
+        ):
+            res = extract_content(b"fake-media", "evil.sh", "video/mp4")
+
+        self.assertTrue(res["metadata"]["probe_ok"])
+        cmd = seen["cmd"]
+        self.assertIn("-protocol_whitelist", cmd)
+        self.assertEqual(cmd[cmd.index("-protocol_whitelist") + 1], "file,pipe")
+        self.assertNotIn("-nostdin", cmd)
+        self.assertTrue(cmd[-1].endswith(".mp4"))
+        self.assertIs(seen["kwargs"]["stdin"], subprocess.DEVNULL)
+        self.assertFalse(os.path.exists(cmd[-1]))
+
+    def test_docx_corrupt_and_zip_bomb_rejected_as_value_error(self) -> None:
+        with self.assertRaises(ValueError):
+            extract_content(
+                b"not-a-zip",
+                "broken.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+
+        bomb_buf = io.BytesIO()
+        with zipfile.ZipFile(bomb_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("word/document.xml", b"0" * (51 * 1024 * 1024))
+        with self.assertRaises(ValueError):
+            extract_content(
+                bomb_buf.getvalue(),
+                "bomb.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+
+    def test_image_corrupt_and_pixel_cap_rejected_as_value_error(self) -> None:
+        class _FakeDecompressionBombError(Exception):
+            pass
+
+        class _FakeUnidentifiedImageError(Exception):
+            pass
+
+        class _FakeImage:
+            width = 10_000
+            height = 10_000
+            format = "PNG"
+            mode = "RGB"
+
+            def __enter__(self) -> _FakeImage:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        fake_image_mod = types.SimpleNamespace(
+            MAX_IMAGE_PIXELS=None,
+            DecompressionBombError=_FakeDecompressionBombError,
+            open=lambda _bio: _FakeImage(),
+        )
+        fake_pil_pkg = types.SimpleNamespace(
+            Image=fake_image_mod,
+            UnidentifiedImageError=_FakeUnidentifiedImageError,
+        )
+        with mock.patch.dict(
+            sys.modules,
+            {"PIL": fake_pil_pkg, "PIL.Image": fake_image_mod},
+        ):
+            with self.assertRaises(ValueError):
+                extract_content(b"png-bytes", "huge.png", "image/png")
+            self.assertEqual(fake_image_mod.MAX_IMAGE_PIXELS, extractors.MAX_IMAGE_PIXELS)
+
+            fake_image_mod.open = mock.Mock(side_effect=_FakeUnidentifiedImageError("bad"))
+            with self.assertRaises(ValueError):
+                extract_content(b"not-an-image", "corrupt.png", "image/png")
+
+    def test_pdf_errors_encrypted_and_incremental_truncation(self) -> None:
+        class _FakePdfReadError(Exception):
+            pass
+
+        class _FakeFileNotDecryptedError(Exception):
+            pass
+
+        fake_errors = types.SimpleNamespace(
+            PdfReadError=_FakePdfReadError,
+            FileNotDecryptedError=_FakeFileNotDecryptedError,
+        )
+
+        class _CorruptReader:
+            def __init__(self, _bio: io.BytesIO) -> None:
+                raise _FakePdfReadError("corrupt")
+
+        with mock.patch.dict(
+            sys.modules,
+            {
+                "pypdf": types.SimpleNamespace(PdfReader=_CorruptReader),
+                "pypdf.errors": fake_errors,
+            },
+        ):
+            with self.assertRaises(ValueError):
+                extract_content(b"%PDF-broken", "broken.pdf", "application/pdf")
+
+        class _EncryptedReader:
+            is_encrypted = True
+            pages: list[object] = []
+
+            def __init__(self, _bio: io.BytesIO) -> None:
+                pass
+
+        with mock.patch.dict(
+            sys.modules,
+            {
+                "pypdf": types.SimpleNamespace(PdfReader=_EncryptedReader),
+                "pypdf.errors": fake_errors,
+            },
+        ):
+            with self.assertRaises(ValueError):
+                extract_content(b"%PDF-enc", "secret.pdf", "application/pdf")
+
+        calls = {"count": 0}
+
+        class _FakePage:
+            def __init__(self, text: str) -> None:
+                self._text = text
+
+            def extract_text(self) -> str:
+                calls["count"] += 1
+                return self._text
+
+        class _BigPdfReader:
+            is_encrypted = False
+
+            def __init__(self, _bio: io.BytesIO) -> None:
+                self.pages = [
+                    _FakePage("A" * 60_000),
+                    _FakePage("B" * 60_000),
+                    _FakePage("C" * 60_000),
+                ]
+
+        with mock.patch.dict(
+            sys.modules,
+            {
+                "pypdf": types.SimpleNamespace(PdfReader=_BigPdfReader),
+                "pypdf.errors": fake_errors,
+            },
+        ):
+            res = extract_content(b"%PDF-big", "big.pdf", "application/pdf")
+
+        self.assertTrue(res["metadata"]["text_truncated"])
+        self.assertEqual(len(res["text"]), MAX_TEXT_CHARS)
+        self.assertEqual(calls["count"], 2)
 
 
 if __name__ == "__main__":

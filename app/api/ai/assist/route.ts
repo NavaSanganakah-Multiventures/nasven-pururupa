@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
 import { getGeminiClient } from '@/lib/gemini-server';
+import { isAllowedRequestOrigin } from '@/lib/oauth';
 import { redactSecrets } from '@/lib/redact';
 
 const assistSchema = z.object({
@@ -18,6 +19,13 @@ const TASK_INSTRUCTIONS: Record<z.infer<typeof assistSchema>['task'], string> = 
 };
 
 export async function POST(req: NextRequest) {
+  if (!isAllowedRequestOrigin(req.headers.get('origin') ?? undefined)) {
+    return NextResponse.json(
+      { code: 'FORBIDDEN_ORIGIN', error: 'अमान्य अनुरोध स्रोत।' },
+      { status: 403 }
+    );
+  }
+
   const auth = await requireAuthenticatedSessionAsync(req);
   if (!auth.ok) return auth.response;
 

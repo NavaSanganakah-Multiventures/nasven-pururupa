@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
 import { getGeminiAudioClient } from '@/lib/gemini-server';
+import { isAllowedRequestOrigin } from '@/lib/oauth';
 import { redactSecrets } from '@/lib/redact';
 
 const MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -16,6 +17,13 @@ const ALLOWED_AUDIO_MIMES = new Set([
 ]);
 
 export async function POST(req: NextRequest) {
+  if (!isAllowedRequestOrigin(req.headers.get('origin') ?? undefined)) {
+    return NextResponse.json(
+      { code: 'FORBIDDEN_ORIGIN', error: 'अमान्य अनुरोध स्रोत।' },
+      { status: 403 }
+    );
+  }
+
   const auth = await requireAuthenticatedSessionAsync(req);
   if (!auth.ok) return auth.response;
 
