@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Multi-format Extraction Hub screen connected to `/api/worker/extract`.
+/// Multi-format Extraction Hub screen aligned with `/api/worker/extract`.
 class ExtractionHubScreen extends StatelessWidget {
   const ExtractionHubScreen({super.key, required this.isHindi});
 
@@ -55,30 +55,68 @@ class ExtractionHubScreen extends StatelessWidget {
           style: Theme.of(context)
               .textTheme
               .titleLarge
-              ?.copyWith(fontWeight: FontWeight.w600),
+              ?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 6),
         Text(
           isHindi
-              ? 'Python वर्कर (/api/worker/extract) से किसी भी मीडिया या दस्तावेज़ को संरचित JSON व चंक्स में बदलें।'
-              : 'Convert any media or document into structured JSON chunks via /api/worker/extract.',
+              ? 'प्राइवेट Cloud Run Python वर्कर (/api/worker/extract) से किसी भी मीडिया या दस्तावेज़ को संरचित JSON व चंक्स में बदलें।'
+              : 'Convert media or documents into structured JSON chunks via the private Cloud Run Python worker (/api/worker/extract).',
           style: Theme.of(context)
               .textTheme
               .bodyMedium
               ?.copyWith(color: scheme.onSurfaceVariant),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
+        Card(
+          color: scheme.secondaryContainer.withValues(alpha: 0.45),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline, color: scheme.primary, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    isHindi
+                        ? 'वेब ऐप पर एक्सट्रैक्शन API (अधिकतम 30 MiB सीधा अपलोड) लाइव है। मोबाइल फ़ाइल-पिकर और OAuth Bearer ब्रिज Phase 2 में जुड़ेंगे।'
+                        : 'The web extraction API (30 MiB max direct upload) is live. Mobile file picker and OAuth Bearer bridge will connect in Phase 2.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurface,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
         for (final item in items)
           Card(
             margin: const EdgeInsets.only(bottom: 10),
             child: ListTile(
-              leading: Icon(item.$1, color: scheme.primary),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              leading: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(item.$1, color: scheme.primary),
+              ),
               title: Text(
                 item.$2,
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              subtitle: Text(item.$3),
-              trailing: Chip(label: Text(isHindi ? 'तैयार' : 'Ready')),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(item.$3),
+              ),
+              trailing: Chip(
+                label: Text(isHindi ? 'API लाइव' : 'API Live'),
+              ),
             ),
           ),
       ],

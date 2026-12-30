@@ -1,0 +1,78 @@
+name: Flutter Android APK — विश्लेषण, टेस्ट व बिल्ड
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "mobile/flutter/**"
+      - ".github/workflows/flutter-android-apk.yml"
+  push:
+    branches: [main]
+    paths:
+      - "mobile/flutter/**"
+      - ".github/workflows/flutter-android-apk.yml"
+  workflow_dispatch:
+    inputs:
+      build_apk:
+        description: "Release APK बिल्ड कर के artifact अपलोड करें"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-test-and-build-apk:
+    name: Flutter Analyze, Test & Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: mobile/flutter
+    steps:
+      - name: रिपॉज़िटरी चेकआउट करें
+        uses: actions/checkout@v7
+
+      - name: Java 17 (Temurin) सेटअप करें
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Flutter SDK सेटअप करें
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter निर्भरताएँ प्राप्त करें
+        run: flutter pub get
+
+      - name: स्टैटिक विश्लेषण (flutter analyze)
+        run: flutter analyze --no-fatal-infos
+
+      - name: यूनिट व विजेट टेस्ट (flutter test)
+        run: flutter test
+
+      - name: Android Release APK बिल्ड करें
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_apk }}
+        run: flutter build apk --release --dart-define=PURURUPA_API_URL=https://pururupa.nasven.com
+
+      - name: APK चेकसम प्रिंट करें
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_apk }}
+        run: |
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
+          sha256sum build/app/outputs/flutter-apk/app-release.apk
+
+      - name: APK Artifact अपलोड करें
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_apk }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nasven-pururupa-android-apk
+          path: mobile/flutter/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
