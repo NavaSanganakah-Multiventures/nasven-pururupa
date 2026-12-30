@@ -1,5 +1,7 @@
 # वास्तुकला दस्तावेज़ (Architecture) — NASVEN Pururupa
 
+> **अद्यतन प्रोजेक्ट मैप व निर्णय (`nasven`, `nasven-pururupa`, `nasven-system`, लाइव Cloud Run व सेंट्रल सीक्रेट्स):** कृपया [`docs/PROJECT_MAP_AND_DECISIONS.md`](./PROJECT_MAP_AND_DECISIONS.md) देखें।
+
 ## 1. सिद्धांत
 - **स्वतंत्र उत्पाद:** NASVEN Pururupa (`pururupa.nasven.com`) का डेटाबेस, स्टोरेज, फ़ंक्शंस और रिपॉज़िटरी NASVEN System से पूर्णतः अलग हैं।
 - **सीधा DB एक्सेस वर्जित:** आधिकारिक होस्टेड संस्करण NASVEN Account के PostgreSQL डेटाबेस को कभी सीधे एक्सेस नहीं करता। वह केवल प्रमाणीकरण API / OIDC (`verifiedUid`) का उपयोग करता है।

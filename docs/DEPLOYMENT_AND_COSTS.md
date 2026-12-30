@@ -1,5 +1,7 @@
 # डिप्लॉयमेंट, कोटा और लागत नियंत्रण (Deployment & Costs)
 
+> **अद्यतन प्रोजेक्ट मैप व लाइव कॉन्फ़िगरेशन (`b6de092`):** कृपया [`docs/PROJECT_MAP_AND_DECISIONS.md`](./PROJECT_MAP_AND_DECISIONS.md) देखें।
+
 ## 1. Firebase प्रोजेक्ट और होस्टिंग वास्तुकला
 - **आधिकारिक मौजूदा Firebase प्रोजेक्ट (केवल दस्तावेज़ संदर्भ):** `nasven-pururupa` (कोई नया Firebase प्रोजेक्ट न बनाएँ; पोर्टेबल सोर्स कोड में कोई प्रोजेक्ट ID हार्ड-कोड न करें)।
 - **Next.js SSR एवं API रूट्स:** **Firebase App Hosting** (`apphosting.yaml`) का उपयोग करें — classic static Firebase Hosting में Next.js सर्वर API रूट्स (`/api/ai/*`) नहीं चलते, इसलिए `firebase.json` से स्टैटिक `hosting` ब्लॉक हटा दिया गया है।
