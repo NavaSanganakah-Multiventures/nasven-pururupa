@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import {
   AlertCircle,
   FileAudio,
@@ -219,10 +220,29 @@ export function LoginGateView({
       </main>
 
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131720]">
-        <div className="mx-auto max-w-5xl px-4 sm:px-6 py-3 text-center text-[11px] text-slate-500 dark:text-slate-400">
-          {isHi
-            ? 'NASVEN Pururupa · बिना लॉगिन किसी भी सेवा या API तक पहुँच अवरुद्ध है।'
-            : 'NASVEN Pururupa · All workspace and API features require sign-in.'}
+        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 px-4 py-3 text-[11px] text-slate-500 dark:text-slate-400 sm:flex-row sm:px-6">
+          <p>
+            {isHi
+              ? 'NASVEN Pururupa · बिना लॉगिन किसी भी सेवा या API तक पहुँच अवरुद्ध है।'
+              : 'NASVEN Pururupa · All workspace and API features require sign-in.'}
+          </p>
+          <nav
+            aria-label={isHi ? 'डॉक्स व कानूनी लिंक' : 'Docs and legal links'}
+            className="flex flex-wrap items-center justify-center gap-3"
+          >
+            <Link href="/docs" className="hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:underline">
+              {isHi ? 'डॉक्स' : 'Docs'}
+            </Link>
+            <Link href="/pricing" className="hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:underline">
+              {isHi ? 'कीमतें' : 'Pricing'}
+            </Link>
+            <Link href="/terms" className="hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:underline">
+              {isHi ? 'शर्तें' : 'Terms'}
+            </Link>
+            <Link href="/privacy" className="hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:underline">
+              {isHi ? 'गोपनीयता' : 'Privacy'}
+            </Link>
+          </nav>
         </div>
       </footer>
     </div>
