@@ -59,10 +59,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (file.size <= 0 || file.size > MAX_TRANSCRIBE_BYTES) {
+    if (file.size <= 0) {
       return NextResponse.json(
-        { error: 'ऑडियो फ़ाइल का आकार 10 MB के भीतर होना चाहिए।' },
+        { error: 'ऑडियो फ़ाइल खाली नहीं होनी चाहिए।' },
         { status: 400 }
+      );
+    }
+
+    if (file.size > MAX_TRANSCRIBE_BYTES) {
+      return NextResponse.json(
+        {
+          code: 'PAYLOAD_TOO_LARGE',
+          error: 'ऑडियो फ़ाइल का आकार 10 MB के भीतर होना चाहिए।',
+        },
+        { status: 413 }
       );
     }
 
