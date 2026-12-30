@@ -46,6 +46,17 @@ env:
     availability:
       - RUNTIME
 
+  # Private scale-to-zero Cloud Run Python worker (us-central1, IAM-protected)
+  - variable: PURURUPA_WORKER_URL
+    value: "https://nasven-pururupa-worker-686708020154.us-central1.run.app"
+    availability:
+      - RUNTIME
+
+  - variable: PURURUPA_WORKER_USE_IAM_TOKEN
+    value: "true"
+    availability:
+      - RUNTIME
+
   # Secret Manager reference (single JSON secret to keep Free Tier usage at 1 active version).
   # Expected key structure inside PURURUPA_SECRETS_JSON (never commit real values):
   #   { "GEMINI_API_KEY": "..." }
