@@ -316,26 +316,51 @@ export async function POST(request: NextRequest) {
       const safeId = toSafeFirestoreId(String(rawProj.id || ''), 'proj');
       const payload = sanitizeProjectPayload(owner.ownerId, rawProj);
       const ref = userRef.collection('projects').doc(safeId);
-      const existing = await ref.get();
-      if (!existing.exists) {
-        await ref.set({
+      const outcome = await admin.db.runTransaction(async (tx) => {
+        const existing = await tx.get(ref);
+        if (!existing.exists) {
+          tx.set(ref, {
+            ...payload,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+          return { conflict: false as const, currentRevision: payload.revision };
+        }
+        const rawCurRev = existing.data()?.revision;
+        const curRev = typeof rawCurRev === 'number' && Number.isFinite(rawCurRev) ? rawCurRev : 0;
+        if (payload.revision < curRev) {
+          return { conflict: true as const, currentRevision: curRev };
+        }
+        tx.update(ref, {
           ...payload,
-          createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
-      } else {
-        await ref.update({
-          ...payload,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
+        return { conflict: false as const, currentRevision: payload.revision };
+      });
+      if (outcome.conflict) {
+        return NextResponse.json(
+          {
+            code: 'REVISION_CONFLICT',
+            error: 'यह प्रोजेक्ट दूसरे टैब या डिवाइस से अपडेट हो चुका है। कृपया रीफ़्रेश करें।',
+            currentRevision: outcome.currentRevision,
+          },
+          { status: 409 }
+        );
       }
-      return NextResponse.json({ ok: true, id: safeId });
+      return NextResponse.json({ ok: true, id: safeId, revision: outcome.currentRevision });
     }
 
     if (data.action === 'delete_project') {
       const safeId = toSafeFirestoreId(data.projectId, 'proj');
-      await userRef.collection('projects').doc(safeId).delete();
-      return NextResponse.json({ ok: true, id: safeId });
+      const projectRef = userRef.collection('projects').doc(safeId);
+      const mediaSnap = await projectRef.collection('media').limit(100).get();
+      const batch = admin.db.batch();
+      for (const doc of mediaSnap.docs) {
+        batch.delete(doc.ref);
+      }
+      batch.delete(projectRef);
+      await batch.commit();
+      return NextResponse.json({ ok: true, id: safeId, deletedMediaDocs: mediaSnap.size });
     }
 
     if (data.action === 'upsert_job') {

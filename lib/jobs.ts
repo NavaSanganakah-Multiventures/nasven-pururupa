@@ -1,6 +1,6 @@
 import type { JobKind, JobStatus, ProcessingJob } from './types';
 
-export const MAX_JOB_ATTEMPTS = 3;
+export const MAX_JOB_ATTEMPTS = 5;
 
 const ALLOWED_TRANSITIONS: Record<JobStatus, JobStatus[]> = {
   queued: ['running', 'cancelled'],
