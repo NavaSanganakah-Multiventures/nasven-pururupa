@@ -66,15 +66,34 @@ export function isValidFirestoreId(id: string): boolean {
   );
 }
 
+function hashIdSuffix(input: string): string {
+  // Dual-seed 32-bit FNV-1a (pure JS, browser/edge/Node safe) for collision-resistant ID suffixes.
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0'));
+}
+
 /**
- * Produces a deterministic, Firestore-safe document ID matching ^[a-zA-Z0-9_-]+$.
+ * Produces a deterministic, collision-resistant Firestore-safe document ID matching ^[a-zA-Z0-9_-]+$.
  */
 export function toSafeFirestoreId(raw: string, fallbackPrefix = 'item'): string {
-  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, BP_LIMITS.ID_MAX);
-  if (cleaned.length >= BP_LIMITS.ID_MIN && BP_LIMITS.ID_PATTERN.test(cleaned)) {
-    return cleaned;
+  if (isValidFirestoreId(raw)) {
+    return raw;
   }
-  return `${fallbackPrefix}_${Date.now()}`;
+  const source = typeof raw === 'string' && raw.length > 0 ? raw : `${fallbackPrefix}_${Date.now()}`;
+  const suffix = hashIdSuffix(source);
+  const cleanedBase = source.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const maxBaseLen = BP_LIMITS.ID_MAX - suffix.length - 1;
+  const trimmedBase = (cleanedBase || fallbackPrefix).slice(0, maxBaseLen);
+  const candidate = `${trimmedBase}_${suffix}`;
+  return BP_LIMITS.ID_PATTERN.test(candidate) ? candidate : `${fallbackPrefix}_${suffix}`;
 }
 
 function clampString(val: string | undefined | null, maxLen: number, fallback = ''): string {

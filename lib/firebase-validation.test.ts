@@ -23,6 +23,11 @@ test('firebase-validation: validates and sanitizes Firestore document IDs', () =
 
   const cleaned = toSafeFirestoreId('bad$path/with spaces!!');
   assert.equal(isValidFirestoreId(cleaned), true);
+  assert.equal(toSafeFirestoreId('proj_himalayan_1'), 'proj_himalayan_1');
+  assert.notEqual(toSafeFirestoreId('user/one'), toSafeFirestoreId('user?one'));
+  const longPrefix = 'u'.repeat(BP_LIMITS.ID_MAX + 5);
+  assert.notEqual(toSafeFirestoreId(`${longPrefix}a`), toSafeFirestoreId(`${longPrefix}b`));
+  assert.equal(isValidFirestoreId(toSafeFirestoreId(`${longPrefix}a`)), true);
 });
 
 test('firebase-validation: enforces blueprint limits on user profile and consent event', () => {

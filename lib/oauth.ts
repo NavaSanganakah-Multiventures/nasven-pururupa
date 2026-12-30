@@ -396,7 +396,7 @@ function parseSessionEntry(data: Record<string, unknown> | undefined): SessionEn
       sub: u.sub,
       name: typeof u.name === 'string' ? u.name : 'NASVEN उपयोगकर्ता',
       email: typeof u.email === 'string' ? u.email : '',
-      emailVerified: Boolean(u.emailVerified),
+      emailVerified: u.emailVerified === true,
     },
     expiresAt,
   };
