@@ -72,3 +72,20 @@
 | `artifactregistry.repositories.create` denied | नई रीज़न में `cloud-run-source-deploy` रिपॉज़िटरी का न होना | `us-central1` में `cloud-run-source-deploy` पहले से बन चुकी है; नई रीज़न के लिए एक बार बनाएँ |
 | `sync-github-vars.yml` में `403` | `VARIABLES_SYNC_TOKEN` पर `Environments: Read and write` न होना | Fine-grained PAT में `Environments` + `Variables` (`Read and write`) रखें |
 | `npm audit` में `next@15` के अंदर `postcss` high | नेस्टेड `postcss@8.4.31` | `package.json` में `"postcss": "^8.5.35"` + `"overrides": { "postcss": "$postcss" }` से साफ़ (`--omit=dev` = `0 vulnerabilities`) |
+
+---
+
+## 6. Welcome Credits, GPU और महत्वपूर्ण सुधार (30 दिसंबर 2026 सत्यापित)
+- **Google Cloud \$300 Welcome Credit (आधिकारिक `free-cloud-features`, 22 दिसंबर 2026):**
+  - **Vertex AI (Gemini platform):** 16 नवंबर 2026 या उसके बाद साइन-अप/अपग्रेड करने वाले खातों पर **क्रेडिट लागू नहीं**।
+  - **Gemini API (AI Studio), Partner MaaS और Antigravity:** **क्रेडिट लागू नहीं** (AI Studio Free Tier या Prepay उपयोग करें)।
+  - **Cloud Run GPU (`L4 24 GB`, `RTX PRO 6000 96 GB`):** Non-billable Free Trial में GPU ब्लॉक रहते हैं; Paid/Blaze अपग्रेड पर अनलॉक होते हैं और बहिष्कृत सूची में नहीं हैं — फिर भी भारी उपयोग से पहले **5–10 मिनट का टेस्ट रन** करके **Billing → Reports** में पुष्टि करें।
+- **अनुमानित Cloud Run GPU लागत (`us-central1`, non-zonal, `--min-instances 0`):**
+  - **NVIDIA L4 (`24 GB VRAM`, `4 vCPU / 16 GiB`):** `~\$0.90–\$1.10/घंटा` (GPU भाग `\$0.0001867/sec`)। 1 महीने में 6 घंटे/दिन × 3 दिन/सप्ताह (`~72–78 घंटे`) ≈ `\$65–\$86` (₹5,600–₹7,400)।
+  - **RTX PRO 6000 Blackwell (`96 GB VRAM`):** GPU भाग `\$0.00036522/sec` (`~\$1.70+/घंटा` कुल)।
+- **आज के मुख्य सुधार जो आगे हमेशा याद रखें:**
+  1. `nasven` (`616252122713`) केवल **सेंट्रल WIF + Secret Manager हब** है; सभी ऐप डिप्लॉय/बिल्ड `nasven-pururupa` (`686708020154`) में ही चलें (`CLOUDSDK_CORE_PROJECT` / `project_id` हमेशा सेट रखें)।
+  2. `VARIABLES_SYNC_TOKEN` पर `Variables: Read and write` **और `Environments: Read and write`** दोनों अनुमतियाँ आवश्यक हैं।
+  3. नई रीज़न में पहली बार Cloud Run source deploy करने से पहले `cloud-run-source-deploy` Artifact Registry रिपॉज़िटरी बनानी होती है (`us-central1` में बन चुकी है)।
+  4. `nasven-pururupa` का पुराना डुप्लिकेट `pururupa-github-vars` नष्ट हो चुका है — असली अब केवल **`nasven`** में है।
+
