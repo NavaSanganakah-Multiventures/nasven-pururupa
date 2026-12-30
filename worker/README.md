@@ -12,20 +12,21 @@ docker compose up -d --build
 ```
 *(यह `127.0.0.1:8080` पर non-root कंटेनर में `read_only` और `no-new-privileges` सुरक्षा के साथ चलता है।)*
 
-### 2. Managed Cloud Run (Always-Warm या Scale-to-Zero)
+### 2. Managed Cloud Run (अनुशंसित: `us-central1`, Scale-to-Zero)
 ```bash
 gcloud run deploy nasven-pururupa-worker \
   --source ./worker \
-  --region asia-south1 \
+  --region us-central1 \
   --project nasven-pururupa \
   --no-allow-unauthenticated \
   --min-instances 0 \
   --max-instances 2 \
-  --cpu 2 \
-  --memory 2Gi \
-  --timeout 300
+  --cpu 1 \
+  --memory 1Gi \
+  --timeout 300 \
+  --set-env-vars "PURURUPA_ENABLE_PAID_WORKER_MODELS=false"
 ```
-*(डिफ़ॉल्ट `--min-instances 0` रखने पर जब कोई अनुरोध नहीं चल रहा हो तो निष्क्रिय लागत **₹0** होती है; पहली कॉल पर कोल्ड स्टार्ट लग सकता है। हमेशा warm रखने के लिए `--min-instances 1` कर सकते हैं — बिना सर्वर मैनेजमेंट के लगातार चालू रहेगा, पर न्यूनतम निष्क्रिय शुल्क लगेगा।)*
+*(डिफ़ॉल्ट `--min-instances 0` रखने पर जब कोई अनुरोध नहीं चल रहा हो तो निष्क्रिय लागत **₹0** होती है; भारी FFmpeg वीडियो कार्य के लिए `--cpu 2 --memory 2Gi` चुन सकते हैं। `us-central1` और `asia-south1` दोनों Tier 1 क्षेत्र हैं। डिप्लॉय के बाद App Hosting के `apphosting.yaml` में `PURURUPA_WORKER_URL` और `PURURUPA_WORKER_USE_IAM_TOKEN: "true"` जोड़ें तथा App Hosting सर्विस अकाउंट को `roles/run.invoker` अनुमति दें। GitHub से एक-क्लिक डिप्लॉय के लिए [`.github/workflows/worker-deploy.yml`](../.github/workflows/worker-deploy.yml) उपलब्ध है।)*
 
 ## Cloud Run सीमाएँ और क्षेत्र (Region) मूल्य-निर्धारण नोट
 - **HTTP/1 अनुरोध सीमा (32 MiB):** Cloud Run पर HTTP/1 अनुरोध पेलोड की अधिकतम सीमा **32 MiB** है। इसलिए `/extract` पर सीधा multipart अपलोड **30 MiB** (`MAX_DIRECT_UPLOAD_BYTES = 30 * 1024 * 1024`) पर सीमित है ताकि हेडर ओवरहेड के लिए सुरक्षित मार्जिन रहे। 30–50 MB की फ़ाइलें Phase 2 में Firebase Storage (`storage_path`) से सीधे प्रोसेस होंगी।

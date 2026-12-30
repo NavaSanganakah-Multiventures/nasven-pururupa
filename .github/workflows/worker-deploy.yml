@@ -1,0 +1,127 @@
+name: Cloud Run Deploy — Python Worker (अनुमोदन आवश्यक)
+
+# RULES/PROJECT_RULES.md §5 के अनुसार यह वर्कफ़्लो कभी अपने-आप डिप्लॉय नहीं होता।
+# केवल डायरेक्टर के अनुमोदन के बाद workflow_dispatch और GitHub Environment (production) से चलाएँ।
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: "Cloud Run रीज़न (us-central1 व asia-south1 Tier 1 Free Tier अनुकूल हैं)"
+        required: true
+        type: choice
+        default: us-central1
+        options:
+          - us-central1
+          - asia-south1
+      service_name:
+        description: "Cloud Run सर्विस का नाम"
+        required: true
+        type: string
+        default: nasven-pururupa-worker
+      cpu:
+        description: "vCPU संख्या (1 = अधिकतम Free Tier कवरेज, 2 = भारी FFmpeg कार्य)"
+        required: true
+        type: choice
+        default: "1"
+        options:
+          - "1"
+          - "2"
+      memory:
+        description: "मेमोरी (1Gi = अधिकतम Free Tier कवरेज, 2Gi = भारी मीडिया)"
+        required: true
+        type: choice
+        default: 1Gi
+        options:
+          - 1Gi
+          - 2Gi
+      confirm_director_approval:
+        description: "पुष्टि करें कि डायरेक्टर का स्पष्ट अनुमोदन प्राप्त है"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cloud-run-worker-deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-worker:
+    name: Python Worker को Cloud Run पर डिप्लॉय करें
+    runs-on: ubuntu-latest
+    environment: production
+    if: ${{ inputs.confirm_director_approval == true }}
+    timeout-minutes: 20
+    steps:
+      - name: रिपॉज़िटरी चेकआउट करें
+        uses: actions/checkout@v7
+
+      - name: Python 3.12 सेटअप करें
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: डिप्लॉय से पहले Python सिंटैक्स व यूनिट टेस्ट चलाएँ
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r worker/requirements.txt httpx
+          python3 -m py_compile worker/*.py
+          PYTHONPATH=worker python3 -m unittest discover -s worker -p 'test_*.py' -v
+
+      - name: आवश्यक GitHub Variables सत्यापित करें
+        env:
+          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_SA: ${{ vars.GCP_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$PROJECT_ID" ] || [ -z "$WIF_PROVIDER" ] || [ -z "$WIF_SA" ]; then
+            echo "::error::कृपया GitHub Settings > Secrets and variables > Actions में FIREBASE_PROJECT_ID, GCP_WORKLOAD_IDENTITY_PROVIDER और GCP_SERVICE_ACCOUNT सेट करें।"
+            exit 1
+          fi
+
+      - name: Google Cloud प्रमाणीकरण (Workload Identity Federation)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: gcloud CLI सेटअप करें
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Cloud Run (scale-to-zero, private IAM) पर डिप्लॉय करें
+        env:
+          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          REGION: ${{ inputs.region }}
+          SERVICE_NAME: ${{ inputs.service_name }}
+          CPU: ${{ inputs.cpu }}
+          MEMORY: ${{ inputs.memory }}
+        run: |
+          set -euo pipefail
+          if ! echo "$SERVICE_NAME" | grep -Eq '^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'; then
+            echo "::error::अमान्य Cloud Run service_name: केवल छोटे अंग्रेज़ी अक्षर, अंक और हाइफ़न स्वीकार हैं।"
+            exit 1
+          fi
+
+          gcloud run deploy "$SERVICE_NAME" \
+            --source ./worker \
+            --project "$PROJECT_ID" \
+            --region "$REGION" \
+            --no-allow-unauthenticated \
+            --min-instances 0 \
+            --max-instances 2 \
+            --cpu "$CPU" \
+            --memory "$MEMORY" \
+            --timeout 300 \
+            --set-env-vars "PURURUPA_ENABLE_PAID_WORKER_MODELS=false" \
+            --quiet
+
+          WORKER_URL="$(gcloud run services describe "$SERVICE_NAME" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
+          echo "### Cloud Run Python Worker डिप्लॉय सफल" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Service:** \`$SERVICE_NAME\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Region:** \`$REGION\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **URL:** \`$WORKER_URL\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Scale:** \`min-instances=0\`, \`max-instances=2\`, \`PURURUPA_ENABLE_PAID_WORKER_MODELS=false\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **अगला चरण:** \`apphosting.yaml\` में \`PURURUPA_WORKER_URL\` और \`PURURUPA_WORKER_USE_IAM_TOKEN: \"true\"\` जोड़ें, तथा App Hosting सर्विस अकाउंट को \`roles/run.invoker\` दें।" >> "$GITHUB_STEP_SUMMARY"
