@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
 import { isAllowedRequestOrigin } from '@/lib/oauth';
+import { fetchLiveUsdToInrSnapshot } from '@/lib/fx-rate';
 import { redactSecrets } from '@/lib/redact';
 import { recordShadowUsageSession } from '@/lib/usage-recorder';
 
@@ -168,6 +169,7 @@ export async function POST(req: NextRequest) {
       headers.set('Authorization', `Bearer ${idToken}`);
     }
 
+    const fxSnapshot = await fetchLiveUsdToInrSnapshot();
     const startedAtMs = Date.now();
     let outcome: 'completed' | 'failed' = 'failed';
     try {
@@ -208,13 +210,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(data);
     } finally {
       const endedAtMs = Date.now();
-      await recordShadowUsageSession({
-        ownerSub: auth.session.user.sub,
-        modelId: 'extract-cpu-v1',
-        startedAtMs,
-        endedAtMs,
-        outcome,
-      });
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          recordShadowUsageSession({
+            ownerSub: auth.session.user.sub,
+            modelId: 'extract-cpu-v1',
+            startedAtMs,
+            endedAtMs,
+            outcome,
+            fxSnapshot,
+          }),
+          new Promise<void>((resolve) => {
+            timeoutId = setTimeout(resolve, 1_500);
+          }),
+        ]);
+      } catch (meterErr) {
+        console.warn(
+          'Shadow metering failed safely:',
+          redactSecrets(meterErr instanceof Error ? meterErr.message : String(meterErr))
+        );
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
     }
   } catch (err) {
     const message = redactSecrets(

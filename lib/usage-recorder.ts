@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   getModelRateCardEntry,
   settleUsageSessionRecord,
@@ -23,6 +23,19 @@ export interface ShadowMeteringInput {
 }
 
 /**
+ * Derives a deterministic Firestore document ID from an idempotency key so
+ * repeated retries with the same key deduplicate cleanly via `.create()`.
+ */
+export function deriveUsageSessionId(idempotencyKey?: string): string {
+  const cleanKey = idempotencyKey?.trim();
+  if (cleanKey) {
+    const hash = createHash('sha256').update(cleanKey).digest('hex').slice(0, 20);
+    return `sess_${hash}`;
+  }
+  return `sess_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+}
+
+/**
  * Records a best-effort SHADOW usage session (`billingMode: 'shadow'`, ₹0 / $0 charged)
  * in `users/{ownerId}/usage_sessions/{sessionId}`. Never throws so user requests
  * remain resilient even if metering storage is temporarily unavailable.
@@ -33,9 +46,9 @@ export async function recordShadowUsageSession(
   const model = getModelRateCardEntry(input.modelId);
   if (!model) return null;
 
-  const sessionId = `sess_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+  const sessionId = deriveUsageSessionId(input.idempotencyKey);
   const jobId = input.jobId ?? `job_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
-  const idempotencyKey = input.idempotencyKey ?? sessionId;
+  const idempotencyKey = input.idempotencyKey?.trim() || sessionId;
 
   const fxSnapshot =
     input.fxSnapshot !== undefined ? input.fxSnapshot : await fetchLiveUsdToInrSnapshot();
