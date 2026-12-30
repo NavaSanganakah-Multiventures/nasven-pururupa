@@ -63,10 +63,11 @@ class _PururupaMobileAppState extends State<PururupaMobileApp> {
               onSignInPressed: () {
                 _messengerKey.currentState?.showSnackBar(
                   SnackBar(
+                    behavior: SnackBarBehavior.floating,
                     content: Text(
                       _isHindi
-                          ? 'लाइव OAuth PKCE साइन-इन (${AppConfig.oidcClientId}) Phase 2 में जुड़ रहा है।'
-                          : 'Live OAuth PKCE sign-in (${AppConfig.oidcClientId}) will be wired in Phase 2.',
+                          ? 'लाइव OAuth PKCE साइन-इन (${AppConfig.oidcClientId}) Phase 2 में nasven-system पंजीकरण के बाद सक्रिय होगा।'
+                          : 'Live OAuth PKCE sign-in (${AppConfig.oidcClientId}) will activate in Phase 2 after nasven-system registration.',
                     ),
                   ),
                 );
@@ -92,11 +93,15 @@ class _LoginGateScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final highlights = isHindi
+        ? const ['वीडियो स्टूडियो', 'मल्टी-फ़ॉर्मेट एक्सट्रैक्ट', 'वॉइस सहमति गेट']
+        : const ['Video Studio', 'Multi-format Extract', 'Voice Consent Gate'];
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
           isHindi ? AppConfig.appNameHi : AppConfig.appNameEn,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 18),
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
         ),
         actions: [
           IconButton(
@@ -114,57 +119,162 @@ class _LoginGateScreen extends StatelessWidget {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(20),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Icon(Icons.lock_outline, size: 40, color: scheme.primary),
-                      const SizedBox(height: 16),
-                      Text(
-                        isHindi
-                            ? 'AI वीडियो, एक्सट्रैक्शन व वॉइस स्टूडियो'
-                            : 'AI Video, Extraction & Voice Studio',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w600),
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          PururupaTheme.brandNavy,
+                          PururupaTheme.brandNavyDeep,
+                        ],
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        isHindi
-                            ? 'बिना NASVEN Account लॉगिन के कोई AI, एक्सट्रैक्शन या क्लाउड सेवा नहीं चलती।'
-                            : 'No AI, extraction, or cloud service runs without NASVEN Account sign-in.',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: scheme.onSurfaceVariant,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: PururupaTheme.brandSky
+                                    .withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Icon(
+                                Icons.movie_filter_outlined,
+                                color: PururupaTheme.brandSky,
+                                size: 24,
+                              ),
                             ),
-                      ),
-                      const SizedBox(height: 24),
-                      FilledButton.icon(
-                        onPressed: onSignInPressed,
-                        icon: const Icon(Icons.login),
-                        label: Text(
-                          isHindi
-                              ? 'NASVEN Account से साइन इन करें'
-                              : 'Sign in with NASVEN Account',
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                AppConfig.appNameEn,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'OAuth 2.0 + PKCE · ${AppConfig.oidcIssuer}',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                      ),
-                    ],
+                        const SizedBox(height: 14),
+                        Text(
+                          isHindi
+                              ? 'AI वीडियो, एक्सट्रैक्शन व वॉइस स्टूडियो'
+                              : 'AI Video, Extraction & Voice Studio',
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineSmall
+                              ?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final label in highlights)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  label,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(22),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.lock_outline,
+                                  size: 22, color: scheme.primary),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  isHindi
+                                      ? 'अनिवार्य खाता लॉगिन'
+                                      : 'Mandatory Account Sign-In',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            isHindi
+                                ? 'बिना NASVEN Account लॉगिन के कोई AI, एक्सट्रैक्शन या क्लाउड सेवा नहीं चलती। कोई डेमो डेटा नहीं दिखाया जाता।'
+                                : 'No AI, extraction, or cloud service runs without NASVEN Account sign-in. Zero demo data is displayed.',
+                            style:
+                                Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                      height: 1.4,
+                                    ),
+                          ),
+                          const SizedBox(height: 20),
+                          FilledButton.icon(
+                            onPressed: onSignInPressed,
+                            icon: const Icon(Icons.login),
+                            label: Text(
+                              isHindi
+                                  ? 'NASVEN Account से साइन इन करें'
+                                  : 'Sign in with NASVEN Account',
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'OAuth 2.0 + PKCE (S256) · ${AppConfig.oidcIssuer}',
+                            textAlign: TextAlign.center,
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -201,14 +311,7 @@ class _WorkspaceShell extends StatelessWidget {
         onOpenVoice: () => onSelectTab(3),
       ),
       ExtractionHubScreen(isHindi: isHindi),
-      _StatusPage(
-        icon: Icons.movie_creation_outlined,
-        title: isHindi ? 'AI वीडियो जनरेटर' : 'AI Video Generator',
-        subtitle: isHindi
-            ? 'प्राइवेट Python वर्कर (Compute Engine या Cloud Run) से जुड़ेगा।'
-            : 'Connects to the private Python worker (Compute Engine or Cloud Run).',
-        badge: isHindi ? 'अनुमोदन आवश्यक (Phase 2)' : 'Approval Required (Phase 2)',
-      ),
+      _VideoStudioPreviewScreen(isHindi: isHindi),
       VoiceConsentScreen(isHindi: isHindi),
       JobsScreen(isHindi: isHindi),
     ];
@@ -265,45 +368,125 @@ class _WorkspaceShell extends StatelessWidget {
   }
 }
 
-class _StatusPage extends StatelessWidget {
-  const _StatusPage({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.badge,
-  });
+class _VideoStudioPreviewScreen extends StatelessWidget {
+  const _VideoStudioPreviewScreen({required this.isHindi});
 
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String badge;
+  final bool isHindi;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: scheme.primary),
-            const SizedBox(height: 16),
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 12),
-            Chip(label: Text(badge)),
-          ],
+    final steps = isHindi
+        ? const [
+            'मीडिया/स्क्रिप्ट एक्सट्रैक्शन (Cloud Run Python वर्कर)',
+            'FFmpeg सुरक्षित रेंडर पाइपलाइन (-protocol_whitelist file,pipe)',
+            'सहमति-आधारित वॉइसओवर (केवल अनुमोदन के बाद)',
+            'Cloud Storage आउटपुट व जॉब स्थिति सिंक',
+          ]
+        : const [
+            'Media/script extraction (Cloud Run Python worker)',
+            'Hardened FFmpeg render pipeline (-protocol_whitelist file,pipe)',
+            'Consent-gated voiceover (only after approval)',
+            'Cloud Storage output & job status sync',
+          ];
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          isHindi ? 'AI वीडियो जनरेटर' : 'AI Video Generator',
+          style: Theme.of(context)
+              .textTheme
+              .titleLarge
+              ?.copyWith(fontWeight: FontWeight.w700),
         ),
-      ),
+        const SizedBox(height: 6),
+        Text(
+          isHindi
+              ? 'सशुल्क वीडियो जनरेशन मॉडल डायरेक्टर अनुमोदन और लागत नियंत्रण के बाद ही सक्रिय होंगे।'
+              : 'Paid video generation models activate only after Director approval and budget guardrails.',
+          style: Theme.of(context)
+              .textTheme
+              .bodyMedium
+              ?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.movie_creation_outlined,
+                        color: scheme.primary, size: 26),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        isHindi ? 'रेंडर पाइपलाइन योजना' : 'Render Pipeline Plan',
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Chip(
+                      label: Text(
+                        isHindi ? 'अनुमोदन आवश्यक' : 'Approval Req.',
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                for (var i = 0; i < steps.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 22,
+                          height: 22,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHighest,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: scheme.outlineVariant,
+                            ),
+                          ),
+                          child: Text(
+                            '${i + 1}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(steps[i])),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: null,
+                  icon: const Icon(Icons.lock_outline),
+                  label: Text(
+                    isHindi
+                        ? 'अनुमोदन आवश्यक (Phase 2)'
+                        : 'Approval Required (Phase 2)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
