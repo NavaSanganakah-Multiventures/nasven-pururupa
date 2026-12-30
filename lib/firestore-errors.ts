@@ -1,6 +1,7 @@
 'use client';
 
 import { firebaseDatabaseId, firebaseProjectId } from './firebase';
+import { redactSecrets } from './redact';
 
 export enum OperationType {
   CREATE = 'create',
@@ -44,7 +45,7 @@ export function handleFirestoreError(
   userId?: string | null
 ): never {
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: redactSecrets(error instanceof Error ? error.message : String(error)),
     authInfo: {
       userId: userId ?? null,
     },
