@@ -17,7 +17,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { createRepository } from '@/lib/adapters/storage-adapter';
 import {
   createDefaultPreferences,
@@ -54,6 +54,10 @@ import { StudioView } from './StudioView';
 
 type ViewId = 'dashboard' | 'extract' | 'studio' | 'ai' | 'jobs' | 'account';
 const emptySubscribe = () => () => {};
+
+function toSafeBlobNamespace(sub: string): string {
+  return sub.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'anon';
+}
 
 function PururupaAppInner() {
   const {
@@ -118,6 +122,8 @@ function PururupaAppInner() {
   const [lastDbSyncAt, setLastDbSyncAt] = useState<string | null>(null);
 
   const isDbSyncReady = Boolean(dbStatus?.syncReady);
+  const nasvenSub = nasvenUser?.sub ?? '';
+  const userBlobPrefix = nasvenSub ? `media_blob_${toSafeBlobNamespace(nasvenSub)}_` : '';
   const locale = preferences.locale;
   const theme = preferences.theme;
 
@@ -134,6 +140,11 @@ function PururupaAppInner() {
     window.setTimeout(() => {
       setToast((curr) => (curr?.msg === msg ? null : curr));
     }, 3600);
+  }, []);
+
+  const cancelPendingProjectSyncs = useCallback(() => {
+    projectSyncTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    projectSyncTimersRef.current.clear();
   }, []);
 
   // Apply light/dark class on <html>
@@ -164,6 +175,35 @@ function PururupaAppInner() {
       dialog.close();
     }
   }, [showNewDialog]);
+
+  // Fallback light-dismiss for browsers without native <dialog closedby="any">
+  useEffect(() => {
+    const dialog = newDialogRef.current;
+    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
+
+    let pressedOutside = false;
+    const isOutside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const handlePointerUp = (e: PointerEvent) => {
+      if (pressedOutside && isOutside(e) && dialog.open) {
+        dialog.close();
+      }
+      pressedOutside = false;
+    };
+
+    dialog.addEventListener('pointerdown', handlePointerDown);
+    dialog.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      dialog.removeEventListener('pointerdown', handlePointerDown);
+      dialog.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, []);
 
   // Helper: persist a single action to real Firestore via Admin SDK bridge (safe under concurrency)
   const postDbSync = useCallback(
@@ -214,15 +254,58 @@ function PururupaAppInner() {
     [isDbSyncReady, locale, notify]
   );
 
+  const saveProfilePreferences = useCallback(
+    (
+      nextPrefs: UserPreferences,
+      options?: { silent?: boolean; updateConsent?: boolean }
+    ) => {
+      if (!isDbSyncReady) return;
+      void postDbSync(
+        {
+          action: 'save_profile',
+          ...(options?.updateConsent ? { updateConsent: true } : {}),
+          preferences: {
+            displayName: nextPrefs.displayName,
+            locale: nextPrefs.locale,
+            theme: nextPrefs.theme,
+            marketingConsent: nextPrefs.marketingConsent,
+            consentVersion: nextPrefs.consentVersion,
+            aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
+          },
+        },
+        options?.silent ? { silent: true } : undefined
+      );
+    },
+    [isDbSyncReady, postDbSync]
+  );
+
+  // Only hydrate IndexedDB blobs belonging to the signed-in user's namespace (legacy un-namespaced keys skipped for shared-browser isolation)
   const hydrateProjectsWithLocalBlobs = useCallback(
     async (incoming: Project[]) => {
-      const needsHydration = incoming.some((p) => p.media.some((m) => m.localBlobKey && !m.url));
+      if (!userBlobPrefix) return incoming;
+      const canHydrateKey = (key?: string) => Boolean(key && key.startsWith(userBlobPrefix));
+      const needsHydration = incoming.some((p) =>
+        p.media.some((m) => canHydrateKey(m.localBlobKey) && !m.url)
+      );
       if (!needsHydration) return incoming;
-      const { projects: restored, createdObjectUrls } = await repo.hydrateProjectMedia(incoming);
+
+      const scopedInput: Project[] = incoming.map((p) => ({
+        ...p,
+        media: p.media.map((m) =>
+          canHydrateKey(m.localBlobKey) ? m : { ...m, localBlobKey: undefined }
+        ),
+      }));
+      const { projects: restored, createdObjectUrls } = await repo.hydrateProjectMedia(scopedInput);
       createdUrlsRef.current.push(...createdObjectUrls);
-      return restored;
+      return restored.map((proj, pIdx) => ({
+        ...proj,
+        media: proj.media.map((asset, mIdx) => {
+          const origKey = incoming[pIdx]?.media[mIdx]?.localBlobKey;
+          return origKey && !asset.localBlobKey ? { ...asset, localBlobKey: origKey } : asset;
+        }),
+      }));
     },
-    [repo]
+    [repo, userBlobPrefix]
   );
 
   const applyCloudSnapshot = useCallback(
@@ -287,7 +370,6 @@ function PururupaAppInner() {
   }, [hydrated, workspaceReady, preferences, repo]);
 
   // Automatic real Firestore connection & pull on login (no demo data fallback)
-  const nasvenSub = nasvenUser?.sub ?? '';
   useEffect(() => {
     if (!hydrated || !nasvenSub) return;
     let cancelled = false;
@@ -422,22 +504,33 @@ function PururupaAppInner() {
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string; syncedAt?: string };
       if (!res.ok) {
-        const msg = data.error || 'Firestore में डेटा सहेजा नहीं जा सका।';
+        const msg =
+          data.error ||
+          (locale === 'hi'
+            ? 'Firestore में डेटा सहेजा नहीं जा सका।'
+            : 'Could not save data to Firestore.');
         setDbError(msg);
         notify(msg, 'error');
         return;
       }
       setDbError(null);
       setLastDbSyncAt(data.syncedAt || new Date().toISOString());
-      notify('आपका वास्तविक कार्यक्षेत्र Firestore में सिंक हो गया।');
+      notify(
+        locale === 'hi'
+          ? 'आपका वास्तविक कार्यक्षेत्र Firestore में सिंक हो गया।'
+          : 'Your workspace has been synced to Firestore.'
+      );
     } catch {
-      const msg = 'Firestore सर्वर से संपर्क नहीं हो सका।';
+      const msg =
+        locale === 'hi'
+          ? 'Firestore सर्वर से संपर्क नहीं हो सका।'
+          : 'Could not reach the Firestore server.';
       setDbError(msg);
       notify(msg, 'error');
     } finally {
       setDbSyncing(false);
     }
-  }, [jobs, notify, preferences, projects]);
+  }, [jobs, locale, notify, preferences, projects]);
 
   const handlePullFromCloud = useCallback(async () => {
     setDbSyncing(true);
@@ -452,21 +545,32 @@ function PururupaAppInner() {
         consentHistory?: ConsentEvent[];
       };
       if (!res.ok) {
-        const msg = data.error || 'Firestore से डेटा लोड नहीं हो सका।';
+        const msg =
+          data.error ||
+          (locale === 'hi'
+            ? 'Firestore से डेटा लोड नहीं हो सका।'
+            : 'Could not load data from Firestore.');
         setDbError(msg);
         notify(msg, 'error');
         return;
       }
       await applyCloudSnapshot(data);
-      notify('Firestore से ताज़ा वास्तविक डेटा लोड हो गया।');
+      notify(
+        locale === 'hi'
+          ? 'Firestore से ताज़ा वास्तविक डेटा लोड हो गया।'
+          : 'Loaded latest workspace data from Firestore.'
+      );
     } catch {
-      const msg = 'Firestore सर्वर से संपर्क नहीं हो सका।';
+      const msg =
+        locale === 'hi'
+          ? 'Firestore सर्वर से संपर्क नहीं हो सका।'
+          : 'Could not reach the Firestore server.';
       setDbError(msg);
       notify(msg, 'error');
     } finally {
       setDbSyncing(false);
     }
-  }, [applyCloudSnapshot, notify]);
+  }, [applyCloudSnapshot, locale, notify]);
 
   const activeProject =
     projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
@@ -562,6 +666,7 @@ function PururupaAppInner() {
 
     const nextCreated = [created, ...projectsRef.current];
     projectsRef.current = nextCreated;
+    setWorkspaceReady(true);
     setProjects(nextCreated);
     setActiveProjectId(created.id);
     setNewTitle('');
@@ -587,7 +692,9 @@ function PururupaAppInner() {
     if (target) {
       for (const m of target.media) {
         if (m.url.startsWith('blob:')) URL.revokeObjectURL(m.url);
-        if (m.localBlobKey) await repo.removeMediaBlob(m.localBlobKey);
+        if (m.localBlobKey && userBlobPrefix && m.localBlobKey.startsWith(userBlobPrefix)) {
+          await repo.removeMediaBlob(m.localBlobKey);
+        }
       }
     }
     const nextProjects = projectsRef.current.filter((p) => p.id !== projectId);
@@ -778,19 +885,43 @@ function PururupaAppInner() {
 
   const handleExportAccountData = () => {
     const json = exportAccountDataJson({ preferences, projects, jobs });
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
+    const bytes = new TextEncoder().encode(json);
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    const objectUrl = URL.createObjectURL(blob);
+    let verifiedUrl = '';
+    try {
+      const parsed = new URL(objectUrl);
+      if (parsed.protocol === 'blob:' && parsed.origin === window.location.origin) {
+        verifiedUrl = parsed.toString();
+      }
+    } catch {
+      verifiedUrl = '';
+    }
+    if (!verifiedUrl) {
+      URL.revokeObjectURL(objectUrl);
+      notify(
+        locale === 'hi' ? 'सुरक्षित डाउनलोड URL सत्यापित नहीं हो सका।' : 'Could not verify safe download URL.',
+        'error'
+      );
+      return;
+    }
+    const safeName = `nasven-pururupa-export-${new Date().toISOString().slice(0, 10)}.json`
+      .replace(/[\r\n<>:"/\\|?*]+/g, '_');
     const a = document.createElement('a');
-    a.href = url;
-    a.download = `nasven-pururupa-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.href = verifiedUrl;
+    a.download = safeName;
+    a.rel = 'noopener noreferrer';
     document.body.appendChild(a);
     a.click();
     a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     notify(locale === 'hi' ? 'डेटा JSON में डाउनलोड हो गया।' : 'Account data exported as JSON.');
   };
 
   const handleResetWorkspace = async () => {
+    cancelPendingProjectSyncs();
+    setWorkspaceReady(false);
+    mediaHydratedRef.current = false;
     createdUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
     createdUrlsRef.current = [];
     await repo.clearAll();
@@ -802,10 +933,33 @@ function PururupaAppInner() {
     setPreferences(createDefaultPreferences());
     notify(
       locale === 'hi'
-        ? 'स्थानीय डेटा और IndexedDB मीडिया साफ़ कर दिए गए।'
-        : 'Local data and IndexedDB media cleared.'
+        ? 'स्थानीय डेटा और IndexedDB मीडिया साफ़ कर दिए गए (Firestore क्लाउड डेटा सुरक्षित है)।'
+        : 'Local data and IndexedDB media cleared (Firestore cloud data remains intact).'
     );
   };
+
+  const handleSignOut = useCallback(async () => {
+    cancelPendingProjectSyncs();
+    setWorkspaceReady(false);
+    mediaHydratedRef.current = false;
+    setPaletteOpen(false);
+    try {
+      await signOutNasven();
+    } finally {
+      createdUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      createdUrlsRef.current = [];
+      projectsRef.current = [];
+      jobsRef.current = [];
+      setProjects([]);
+      setJobs([]);
+      setActiveProjectId('');
+      setDbStatus(null);
+      setDbError(null);
+      setLastDbSyncAt(null);
+      setPreferences((p) => ({ ...p, authMode: 'local' }));
+      notify(locale === 'hi' ? 'साइन आउट हो गए।' : 'Signed out.');
+    }
+  }, [cancelPendingProjectSyncs, locale, notify, signOutNasven]);
 
   const navItems: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
     { id: 'dashboard', label: t(locale, 'navDashboard'), icon: Home },
@@ -899,8 +1053,14 @@ function PururupaAppInner() {
       labelEn: theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme',
       keywords: ['theme', 'dark', 'light', 'mode', 'थीम', 'डार्क', 'लाइट'],
       icon: theme === 'dark' ? Sun : Moon,
-      onSelect: () =>
-        setPreferences((p) => ({ ...p, theme: p.theme === 'dark' ? 'light' : 'dark' })),
+      onSelect: () => {
+        const nextPrefs: UserPreferences = {
+          ...preferences,
+          theme: preferences.theme === 'dark' ? 'light' : 'dark',
+        };
+        setPreferences(nextPrefs);
+        saveProfilePreferences(nextPrefs, { silent: true });
+      },
     },
     {
       id: 'act-toggle-locale',
@@ -909,8 +1069,14 @@ function PururupaAppInner() {
       labelEn: 'Switch language to Hindi (हिंदी)',
       keywords: ['language', 'locale', 'hindi', 'english', 'भाषा', 'हिंदी'],
       icon: Languages,
-      onSelect: () =>
-        setPreferences((p) => ({ ...p, locale: p.locale === 'hi' ? 'en' : 'hi' })),
+      onSelect: () => {
+        const nextPrefs: UserPreferences = {
+          ...preferences,
+          locale: preferences.locale === 'hi' ? 'en' : 'hi',
+        };
+        setPreferences(nextPrefs);
+        saveProfilePreferences(nextPrefs, { silent: true });
+      },
     },
     {
       id: 'act-signout',
@@ -920,10 +1086,7 @@ function PururupaAppInner() {
       keywords: ['sign out', 'logout', 'exit', 'साइन आउट', 'लॉग आउट'],
       icon: LogOut,
       onSelect: () => {
-        void signOutNasven().then(() => {
-          setPreferences((p) => ({ ...p, authMode: 'local' }));
-          notify(locale === 'hi' ? 'साइन आउट हो गए।' : 'Signed out.');
-        });
+        void handleSignOut();
       },
     },
   ];
@@ -1047,13 +1210,7 @@ function PururupaAppInner() {
             <button
               type="button"
               onClick={() => {
-                void signOutNasven().then(() => {
-                  setProjects([]);
-                  setJobs([]);
-                  setActiveProjectId('');
-                  setPreferences((p) => ({ ...p, authMode: 'local' }));
-                  notify(locale === 'hi' ? 'साइन आउट हो गए।' : 'Signed out.');
-                });
+                void handleSignOut();
               }}
               aria-label={locale === 'hi' ? 'साइन आउट' : 'Sign out'}
               title={nasvenUser.name}
@@ -1124,9 +1281,19 @@ function PururupaAppInner() {
                   project={activeProject}
                   locale={locale}
                   saveState={saveState}
+                  dbError={dbError}
                   onUpdateProject={handleUpdateProject}
-                  onPersistBlob={(id, file) => repo.persistMediaBlob(id, file)}
-                  onDeleteBlob={(blobKey) => repo.removeMediaBlob(blobKey)}
+                  onPersistBlob={(id, file) =>
+                    repo.persistMediaBlob(
+                      nasvenSub ? `${toSafeBlobNamespace(nasvenSub)}_${id}` : id,
+                      file
+                    )
+                  }
+                  onDeleteBlob={(blobKey) =>
+                    userBlobPrefix && blobKey.startsWith(userBlobPrefix)
+                      ? repo.removeMediaBlob(blobKey)
+                      : Promise.resolve()
+                  }
                   onRegisterObjectUrl={(u) => createdUrlsRef.current.push(u)}
                   onNotify={notify}
                   onRecordExportJob={handleRecordExportJob}
@@ -1170,22 +1337,7 @@ function PururupaAppInner() {
                   onSetRightsConfirmed={(val) => {
                     const nextPrefs = { ...preferences, aiRightsConfirmed: val };
                     setPreferences(nextPrefs);
-                    if (isDbSyncReady) {
-                      void postDbSync(
-                        {
-                          action: 'save_profile',
-                          preferences: {
-                            displayName: nextPrefs.displayName,
-                            locale: nextPrefs.locale,
-                            theme: nextPrefs.theme,
-                            marketingConsent: nextPrefs.marketingConsent,
-                            consentVersion: nextPrefs.consentVersion,
-                            aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
-                          },
-                        },
-                        { silent: true }
-                      );
-                    }
+                    saveProfilePreferences(nextPrefs, { silent: true });
                   }}
                   onRunTrackedJob={handleRunTrackedJob}
                   onAddAudioAsset={handleAddAudioAsset}
@@ -1247,89 +1399,30 @@ function PururupaAppInner() {
                     void signInWithNasven();
                   }}
                   onSignOutNasven={() => {
-                    void signOutNasven().then(() => {
-                      setProjects([]);
-                      setJobs([]);
-                      setActiveProjectId('');
-                      setPreferences((p) => ({ ...p, authMode: 'local' }));
-                      notify('NASVEN Account से साइन आउट हो गए।');
-                    });
+                    void handleSignOut();
                   }}
                   onUpdateDisplayName={(name) => {
                     const nextPrefs = { ...preferences, displayName: name };
                     setPreferences(nextPrefs);
                     notify(locale === 'hi' ? 'प्रदर्शन नाम सहेजा गया।' : 'Display name saved.');
-                    if (isDbSyncReady) {
-                      void postDbSync({
-                        action: 'save_profile',
-                        preferences: {
-                          displayName: nextPrefs.displayName,
-                          locale: nextPrefs.locale,
-                          theme: nextPrefs.theme,
-                          marketingConsent: nextPrefs.marketingConsent,
-                          consentVersion: nextPrefs.consentVersion,
-                          aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
-                        },
-                      });
-                    }
+                    saveProfilePreferences(nextPrefs);
                   }}
                   onToggleLocale={(nextLocale) => {
                     const nextPrefs = { ...preferences, locale: nextLocale };
                     setPreferences(nextPrefs);
-                    if (isDbSyncReady) {
-                      void postDbSync(
-                        {
-                          action: 'save_profile',
-                          preferences: {
-                            displayName: nextPrefs.displayName,
-                            locale: nextPrefs.locale,
-                            theme: nextPrefs.theme,
-                            marketingConsent: nextPrefs.marketingConsent,
-                            consentVersion: nextPrefs.consentVersion,
-                            aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
-                          },
-                        },
-                        { silent: true }
-                      );
-                    }
+                    saveProfilePreferences(nextPrefs, { silent: true });
                   }}
                   onToggleTheme={(nextTheme) => {
                     const nextPrefs = { ...preferences, theme: nextTheme };
                     setPreferences(nextPrefs);
-                    if (isDbSyncReady) {
-                      void postDbSync(
-                        {
-                          action: 'save_profile',
-                          preferences: {
-                            displayName: nextPrefs.displayName,
-                            locale: nextPrefs.locale,
-                            theme: nextPrefs.theme,
-                            marketingConsent: nextPrefs.marketingConsent,
-                            consentVersion: nextPrefs.consentVersion,
-                            aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
-                          },
-                        },
-                        { silent: true }
-                      );
-                    }
+                    saveProfilePreferences(nextPrefs, { silent: true });
                   }}
                   onToggleMarketingConsent={(granted, source) => {
                     const nextPrefs = updateMarketingConsent(preferences, granted, source);
                     setPreferences(nextPrefs);
                     const latestEvent = nextPrefs.consentHistory[0];
                     if (isDbSyncReady) {
-                      void postDbSync({
-                        action: 'save_profile',
-                        updateConsent: true,
-                        preferences: {
-                          displayName: nextPrefs.displayName,
-                          locale: nextPrefs.locale,
-                          theme: nextPrefs.theme,
-                          marketingConsent: nextPrefs.marketingConsent,
-                          consentVersion: nextPrefs.consentVersion,
-                          aiRightsConfirmed: nextPrefs.aiRightsConfirmed,
-                        },
-                      });
+                      saveProfilePreferences(nextPrefs, { updateConsent: true });
                       if (latestEvent) {
                         void postDbSync(
                           {
@@ -1378,10 +1471,15 @@ function PururupaAppInner() {
             <span>{t(locale, 'footerRight')}</span>
             <button
               type="button"
-              onClick={() =>
-                setPreferences((p) => ({ ...p, locale: p.locale === 'hi' ? 'en' : 'hi' }))
-              }
-              aria-label="Toggle language"
+              onClick={() => {
+                const nextPrefs: UserPreferences = {
+                  ...preferences,
+                  locale: preferences.locale === 'hi' ? 'en' : 'hi',
+                };
+                setPreferences(nextPrefs);
+                saveProfilePreferences(nextPrefs, { silent: true });
+              }}
+              aria-label={locale === 'hi' ? 'भाषा बदलें' : 'Toggle language'}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
             >
               <Languages className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1389,10 +1487,15 @@ function PururupaAppInner() {
             </button>
             <button
               type="button"
-              onClick={() =>
-                setPreferences((p) => ({ ...p, theme: p.theme === 'dark' ? 'light' : 'dark' }))
-              }
-              aria-label="Toggle light or dark theme"
+              onClick={() => {
+                const nextPrefs: UserPreferences = {
+                  ...preferences,
+                  theme: preferences.theme === 'dark' ? 'light' : 'dark',
+                };
+                setPreferences(nextPrefs);
+                saveProfilePreferences(nextPrefs, { silent: true });
+              }}
+              aria-label={locale === 'hi' ? 'लाइट या डार्क थीम बदलें' : 'Toggle light or dark theme'}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
             >
               {theme === 'dark' ? (
@@ -1442,17 +1545,23 @@ function PururupaAppInner() {
       <dialog
         ref={newDialogRef}
         aria-labelledby="new-proj-dialog-title"
-        onClose={() => setShowNewDialog(false)}
+        onClose={() => {
+          setShowNewDialog(false);
+          setNewTitle('');
+          setNewDesc('');
+          setNewError('');
+        }}
+        {...({ closedby: 'any' } as Record<string, string>)}
         className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-0 text-slate-900 dark:text-slate-100 shadow-xl"
       >
         <form onSubmit={handleCreateProject} className="p-6 space-y-4">
           <div className="flex items-start justify-between gap-4">
-            <h2
+            <h1
               id="new-proj-dialog-title"
               className="text-lg font-semibold text-slate-900 dark:text-slate-100"
             >
               {t(locale, 'createProject')}
-            </h2>
+            </h1>
             <button
               type="button"
               onClick={() => setShowNewDialog(false)}
@@ -1472,6 +1581,8 @@ function PururupaAppInner() {
               type="text"
               autoFocus
               maxLength={120}
+              aria-invalid={Boolean(newError)}
+              aria-describedby={newError ? 'new-proj-error' : undefined}
               value={newTitle}
               onChange={(e) => {
                 setNewTitle(e.target.value);
@@ -1520,7 +1631,7 @@ function PururupaAppInner() {
           </div>
 
           {newError && (
-            <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+            <p id="new-proj-error" role="alert" className="text-xs text-red-700 dark:text-red-400">
               {newError}
             </p>
           )}
@@ -1571,10 +1682,12 @@ function PururupaAppInner() {
 
 export default function PururupaApp() {
   return (
-    <FirestoreErrorBoundary>
-      <NasvenAuthProvider>
-        <PururupaAppInner />
-      </NasvenAuthProvider>
-    </FirestoreErrorBoundary>
+    <MotionConfig reducedMotion="user">
+      <FirestoreErrorBoundary>
+        <NasvenAuthProvider>
+          <PururupaAppInner />
+        </NasvenAuthProvider>
+      </FirestoreErrorBoundary>
+    </MotionConfig>
   );
 }

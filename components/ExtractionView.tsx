@@ -714,7 +714,7 @@ export function ExtractionView({
                 readOnly
                 value={result.text}
                 rows={8}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 font-mono text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 font-mono text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
               />
             </div>
           ) : (

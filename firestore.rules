@@ -152,6 +152,7 @@ service cloud.firestore {
         && data.sizeBytes <= 52428800
         && isValidString(data.storagePath, 1, 512)
         && data.storagePath.matches('^users/' + userId + '/.*')
+        && !data.storagePath.matches('.*\\.\\..*')
         && data.durationSec is number
         && data.durationSec >= 0
         && data.durationSec <= 7200
@@ -163,7 +164,7 @@ service cloud.firestore {
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
         && isValidId(data.ownerId)
-        && isValidString(data.projectId, 1, 128)
+        && isValidId(data.projectId)
         && data.kind is string
         && data.kind in ['export_image', 'export_subtitles', 'export_project', 'ai_assist', 'ai_tts', 'ai_transcribe', 'extract_content']
         && isValidString(data.label, 1, 160)

@@ -11,11 +11,13 @@ from extractors import MAX_DIRECT_UPLOAD_BYTES
 
 try:
     from fastapi import HTTPException
+    from pydantic import ValidationError
     import main as worker_main
 
     HAS_FASTAPI = True
 except ModuleNotFoundError:
     HTTPException = Exception  # type: ignore[misc,assignment]
+    ValidationError = Exception  # type: ignore[misc,assignment]
     worker_main = None  # type: ignore[assignment]
     HAS_FASTAPI = False
 
@@ -66,6 +68,12 @@ def _job_payload(
 
 @unittest.skipUnless(HAS_FASTAPI, "fastapi/pydantic not installed; skipping API tests")
 class TestWorkerApiDirect(unittest.TestCase):
+    def test_openapi_schema_disabled(self) -> None:
+        assert worker_main is not None
+        self.assertIsNone(worker_main.app.docs_url)
+        self.assertIsNone(worker_main.app.redoc_url)
+        self.assertIsNone(worker_main.app.openapi_url)
+
     def test_health(self) -> None:
         assert worker_main is not None
         with mock.patch.dict(os.environ, {"PURURUPA_ENABLE_PAID_WORKER_MODELS": "false"}):
@@ -92,6 +100,26 @@ class TestWorkerApiDirect(unittest.TestCase):
         self.assertEqual(by_id["ai_video_generate"]["status"], "approval_required")
         self.assertEqual(by_id["voice_clone"]["status"], "approval_required")
 
+    def test_extract_valid_and_bad_input_via_threadpool(self) -> None:
+        assert worker_main is not None
+        ok_file = _FakeUploadFile(
+            data="नमस्ते पुरुरूपा".encode("utf-8"),
+            filename="hello.txt",
+            content_type="text/plain",
+        )
+        res = asyncio.run(worker_main.extract_upload(file=ok_file))  # type: ignore[arg-type]
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["kind"], "document")
+
+        bad_file = _FakeUploadFile(
+            data=b"binary",
+            filename="malware.exe",
+            content_type="application/octet-stream",
+        )
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(worker_main.extract_upload(file=bad_file))  # type: ignore[arg-type]
+        self.assertEqual(ctx.exception.status_code, 400)
+
     def test_extract_rejects_over_30_mib_with_413(self) -> None:
         assert worker_main is not None
         fake_file = _FakeUploadFile(
@@ -105,18 +133,29 @@ class TestWorkerApiDirect(unittest.TestCase):
         self.assertIn("30 MiB", str(ctx.exception.detail))
         self.assertIn("storage_path", str(ctx.exception.detail))
 
+    def test_dispatch_rejects_invalid_owner_id(self) -> None:
+        assert worker_main is not None
+        for bad_owner in ("user/a", "user\\a", "../admin", "user a", "user:a"):
+            with self.assertRaises(ValidationError):
+                worker_main.MediaJobRequest(**_job_payload(owner_id=bad_owner))
+
     def test_dispatch_rejects_cross_user_and_traversal_paths_403(self) -> None:
         assert worker_main is not None
         for bad_path in (
             "users/user_b/projects/p1/clip.mp4",
             "users/user_a/../user_b/clip.mp4",
+            "users/user_a/%2e%2e/user_b/clip.mp4",
+            "users/user_a/%252e%252e/user_b/clip.mp4",
+            "users/user_a/sub\\..\\..\\user_b/clip.mp4",
+            "users/user_a/projects/p1/clip\x00.mp4",
+            "users/user_a/%2fuser_b/clip.mp4",
         ):
             job = worker_main.MediaJobRequest(
                 **_job_payload(owner_id="user_a", input_storage_path=bad_path)
             )
             with self.assertRaises(HTTPException) as ctx:
                 worker_main.dispatch_job(job)
-            self.assertEqual(ctx.exception.status_code, 403)
+            self.assertEqual(ctx.exception.status_code, 403, f"expected 403 for {bad_path!r}")
 
     def test_dispatch_voice_clone_requires_consent_400(self) -> None:
         assert worker_main is not None

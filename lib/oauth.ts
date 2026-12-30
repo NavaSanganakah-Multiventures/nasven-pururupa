@@ -205,6 +205,15 @@ export function getNasvenOidcConfig(): {
 const OAUTH_DOC_ID_CONTEXT = 'nasven-pururupa-oauth-doc-id-v1';
 const OAUTH_SCRYPT_OPTIONS: crypto.ScryptOptions = { N: 16384, r: 8, p: 1 };
 const OAUTH_HASH_BYTES = 32;
+const OAUTH_TOKEN_HEX_RE = /^[0-9a-f]{64}$/;
+
+/**
+ * Validates that an opaque CSPRNG OAuth token (`state`, `nonce`, or `sessionId`)
+ * is exactly 64 lowercase hex characters before running memory-hard scrypt.
+ */
+export function isValidOpaqueOAuthToken(value: string | undefined): value is string {
+  return typeof value === 'string' && OAUTH_TOKEN_HEX_RE.test(value);
+}
 
 function scryptAsync(value: string, salt: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -240,6 +249,7 @@ export async function hashOAuthNonceAsync(nonce: string, saltHex?: string): Prom
 }
 
 function verifyNonceHashSync(storedHash: string, cookieNonce: string): boolean {
+  if (!isValidOpaqueOAuthToken(cookieNonce)) return false;
   const sep = storedHash.indexOf(':');
   if (sep <= 0) return false;
   const saltHex = storedHash.slice(0, sep);
@@ -393,6 +403,7 @@ function parseSessionEntry(data: Record<string, unknown> | undefined): SessionEn
 }
 
 async function verifyNonceHashAsync(storedHash: string, cookieNonce: string): Promise<boolean> {
+  if (!isValidOpaqueOAuthToken(cookieNonce)) return false;
   const sep = storedHash.indexOf(':');
   if (sep <= 0) return false;
   const saltHex = storedHash.slice(0, sep);
@@ -472,6 +483,9 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
 ): OAuthStore {
   return {
     async saveState(state, entry) {
+      if (!isValidOpaqueOAuthToken(state)) {
+        throw new Error('Invalid OAuth state token format');
+      }
       const docRef = db.collection(OAUTH_STATES_COLLECTION).doc(await deriveOAuthDocId(state));
       try {
         await docRef.set({
@@ -489,6 +503,7 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
     },
 
     async consumeState(state) {
+      if (!isValidOpaqueOAuthToken(state)) return null;
       const docRef = db.collection(OAUTH_STATES_COLLECTION).doc(await deriveOAuthDocId(state));
       try {
         return await db.runTransaction(async (tx) => {
@@ -510,6 +525,9 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
     },
 
     async saveSession(sessionId, entry) {
+      if (!isValidOpaqueOAuthToken(sessionId)) {
+        throw new Error('Invalid OAuth session token format');
+      }
       const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(await deriveOAuthDocId(sessionId));
       try {
         const docPayload: Record<string, unknown> = {
@@ -531,6 +549,7 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
     },
 
     async getSession(sessionId) {
+      if (!isValidOpaqueOAuthToken(sessionId)) return null;
       const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(await deriveOAuthDocId(sessionId));
       try {
         const snap = await docRef.get();
@@ -551,6 +570,7 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
     },
 
     async deleteSession(sessionId) {
+      if (!isValidOpaqueOAuthToken(sessionId)) return null;
       const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(await deriveOAuthDocId(sessionId));
       try {
         return await db.runTransaction(async (tx) => {

@@ -169,83 +169,120 @@ export interface SanitizedProjectData {
   mediaItems: SanitizedMediaMeta[];
 }
 
+function sanitizeMediaUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > BP_LIMITS.STORAGE_PATH_MAX) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return '';
+    return trimmed;
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeStoragePath(rawPath: unknown, uid: string, fallbackAssetId: string): string {
+  if (typeof rawPath === 'string') {
+    const trimmed = rawPath.trim();
+    const hasTraversal =
+      trimmed.includes('\\') ||
+      trimmed.includes('\0') ||
+      /%2e/i.test(trimmed) ||
+      trimmed.split('/').some((seg) => seg === '..');
+    if (
+      !hasTraversal &&
+      trimmed.startsWith(`users/${uid}/`) &&
+      trimmed.length <= BP_LIMITS.STORAGE_PATH_MAX
+    ) {
+      return trimmed;
+    }
+  }
+  return `users/${uid}/local/${fallbackAssetId}`;
+}
+
 export function sanitizeProjectPayload(uid: string, project: Project): SanitizedProjectData {
-  const title = clampString(project.title, BP_LIMITS.PROJECT_TITLE_MAX) || 'नया प्रोजेक्ट';
-  const description = clampString(project.description, BP_LIMITS.PROJECT_DESC_MAX);
-  const aspectRatio: AspectRatio = ALLOWED_ASPECT_RATIOS.includes(project.aspectRatio)
-    ? project.aspectRatio
+  const safeProject = project && typeof project === 'object' ? project : ({} as Project);
+  const title = clampString(safeProject.title, BP_LIMITS.PROJECT_TITLE_MAX) || 'नया प्रोजेक्ट';
+  const description = clampString(safeProject.description, BP_LIMITS.PROJECT_DESC_MAX);
+  const aspectRatio: AspectRatio = ALLOWED_ASPECT_RATIOS.includes(safeProject.aspectRatio)
+    ? safeProject.aspectRatio
     : '16:9';
-  const rawDuration = (project.edit?.trimEndSec ?? 10) - (project.edit?.trimStartSec ?? 0);
+  const rawEdit = safeProject.edit && typeof safeProject.edit === 'object' ? safeProject.edit : undefined;
+  const rawAudio = safeProject.audio && typeof safeProject.audio === 'object' ? safeProject.audio : undefined;
+  const rawDuration = (rawEdit?.trimEndSec ?? 10) - (rawEdit?.trimStartSec ?? 0);
   const durationSec = clampNumber(rawDuration, 0, BP_LIMITS.MAX_DURATION_SEC, 10);
-  const status = project.status === 'archived' ? 'archived' : 'draft';
+  const status = safeProject.status === 'archived' ? 'archived' : 'draft';
 
   // Cap subtitles to keep Firestore docs strictly bounded & well below 1MB
-  const subtitles: SubtitleCue[] = (project.subtitles ?? [])
+  const rawSubtitles = Array.isArray(safeProject.subtitles) ? safeProject.subtitles : [];
+  const subtitles: SubtitleCue[] = rawSubtitles
     .slice(0, BP_LIMITS.MAX_SUBTITLES)
+    .filter((cue): cue is SubtitleCue => Boolean(cue && typeof cue === 'object'))
     .map((cue, idx) => {
       const startSec = clampNumber(cue.startSec, 0, BP_LIMITS.MAX_DURATION_SEC, idx * 3);
       const endSec = clampNumber(cue.endSec, startSec, BP_LIMITS.MAX_DURATION_SEC, startSec + 3);
       return {
-        id: toSafeFirestoreId(cue.id || `cue_${idx}`, 'cue'),
+        id: toSafeFirestoreId(typeof cue.id === 'string' && cue.id ? cue.id : `cue_${idx}`, 'cue'),
         startSec,
         endSec,
         text: clampString(cue.text, BP_LIMITS.SUBTITLE_TEXT_MAX),
       };
     });
 
-  // Never store transient blob: URLs or data: URIs (base64 binaries) inside Firestore!
-  const mediaItems: SanitizedMediaMeta[] = (project.media ?? []).slice(0, 50).map((m, idx) => {
-    const safeUrl =
-      m.url && !m.url.startsWith('blob:') && !m.url.startsWith('data:')
-        ? m.url.slice(0, BP_LIMITS.STORAGE_PATH_MAX)
-        : '';
-    const safePath =
-      m.storagePath && m.storagePath.startsWith(`users/${uid}/`)
-        ? m.storagePath.slice(0, BP_LIMITS.STORAGE_PATH_MAX)
-        : `users/${uid}/local/${toSafeFirestoreId(m.id || `asset_${idx}`, 'asset')}`;
+  // Never store transient blob:/data:/javascript:/vbscript:/http: URLs inside Firestore; https: only.
+  const rawMedia = Array.isArray(safeProject.media) ? safeProject.media : [];
+  const mediaItems: SanitizedMediaMeta[] = rawMedia
+    .slice(0, 50)
+    .filter((m): m is MediaAsset => Boolean(m && typeof m === 'object'))
+    .map((m, idx) => {
+      const safeId = toSafeFirestoreId(typeof m.id === 'string' && m.id ? m.id : `asset_${idx}`, 'asset');
+      const safeUrl = sanitizeMediaUrl(m.url);
+      const safePath = sanitizeStoragePath(m.storagePath, uid, safeId);
 
-    return {
-      id: toSafeFirestoreId(m.id || `asset_${idx}`, 'asset'),
-      name: clampString(m.name, BP_LIMITS.MEDIA_NAME_MAX) || 'media-file',
-      kind: ALLOWED_MEDIA_KINDS.includes(m.kind) ? m.kind : 'image',
-      mimeType: clampString(m.mimeType, BP_LIMITS.MIME_TYPE_MAX) || 'application/octet-stream',
-      sizeBytes: Math.round(clampNumber(m.sizeBytes, 1, BP_LIMITS.MAX_MEDIA_BYTES, 1024)),
-      url: safeUrl,
-      localBlobKey: clampString(m.localBlobKey, BP_LIMITS.ID_MAX),
-      storagePath: safePath,
-      durationSec: clampNumber(m.durationSec, 0, BP_LIMITS.MAX_DURATION_SEC, 0),
-      source:
-        m.source === 'user_upload' || m.source === 'ai_generated' ? m.source : 'bundled_sample',
-    };
-  });
+      return {
+        id: safeId,
+        name: clampString(m.name, BP_LIMITS.MEDIA_NAME_MAX) || 'media-file',
+        kind: ALLOWED_MEDIA_KINDS.includes(m.kind) ? m.kind : 'image',
+        mimeType: clampString(m.mimeType, BP_LIMITS.MIME_TYPE_MAX) || 'application/octet-stream',
+        sizeBytes: Math.round(clampNumber(m.sizeBytes, 1, BP_LIMITS.MAX_MEDIA_BYTES, 1024)),
+        url: safeUrl,
+        localBlobKey: clampString(m.localBlobKey, BP_LIMITS.ID_MAX),
+        storagePath: safePath,
+        durationSec: clampNumber(m.durationSec, 0, BP_LIMITS.MAX_DURATION_SEC, 0),
+        source:
+          m.source === 'user_upload' || m.source === 'ai_generated' ? m.source : 'bundled_sample',
+      };
+    });
 
-  const trimStartSec = clampNumber(project.edit?.trimStartSec ?? 0, 0, BP_LIMITS.MAX_DURATION_SEC, 0);
+  const trimStartSec = clampNumber(rawEdit?.trimStartSec ?? 0, 0, BP_LIMITS.MAX_DURATION_SEC, 0);
   const trimEndSec = clampNumber(
-    project.edit?.trimEndSec ?? 10,
+    rawEdit?.trimEndSec ?? 10,
     trimStartSec,
     BP_LIMITS.MAX_DURATION_SEC,
     Math.max(trimStartSec, 10)
   );
   const edit: Project['edit'] = {
-    aspectRatio: ALLOWED_ASPECT_RATIOS.includes(project.edit?.aspectRatio)
-      ? project.edit.aspectRatio
-      : aspectRatio,
-    zoom: clampNumber(project.edit?.zoom ?? 1, 1, 2.5, 1),
-    panX: clampNumber(project.edit?.panX ?? 0, -50, 50, 0),
-    panY: clampNumber(project.edit?.panY ?? 0, -50, 50, 0),
-    brightness: clampNumber(project.edit?.brightness ?? 100, 50, 150, 100),
-    contrast: clampNumber(project.edit?.contrast ?? 100, 50, 150, 100),
-    saturation: clampNumber(project.edit?.saturation ?? 100, 0, 200, 100),
+    aspectRatio:
+      rawEdit?.aspectRatio && ALLOWED_ASPECT_RATIOS.includes(rawEdit.aspectRatio)
+        ? rawEdit.aspectRatio
+        : aspectRatio,
+    zoom: clampNumber(rawEdit?.zoom ?? 1, 1, 2.5, 1),
+    panX: clampNumber(rawEdit?.panX ?? 0, -50, 50, 0),
+    panY: clampNumber(rawEdit?.panY ?? 0, -50, 50, 0),
+    brightness: clampNumber(rawEdit?.brightness ?? 100, 50, 150, 100),
+    contrast: clampNumber(rawEdit?.contrast ?? 100, 50, 150, 100),
+    saturation: clampNumber(rawEdit?.saturation ?? 100, 0, 200, 100),
     trimStartSec,
     trimEndSec,
-    outputWidth: Math.round(clampNumber(project.edit?.outputWidth ?? 1280, 320, 3840, 1280)),
+    outputWidth: Math.round(clampNumber(rawEdit?.outputWidth ?? 1280, 320, 3840, 1280)),
   };
 
   const audio: Project['audio'] = {
-    volume: clampNumber(project.audio?.volume ?? 100, 0, 200, 100),
-    muted: Boolean(project.audio?.muted),
-    highPassCleanup: Boolean(project.audio?.highPassCleanup),
-    voiceBoost: Boolean(project.audio?.voiceBoost),
+    volume: clampNumber(rawAudio?.volume ?? 100, 0, 200, 100),
+    muted: Boolean(rawAudio?.muted),
+    highPassCleanup: Boolean(rawAudio?.highPassCleanup),
+    voiceBoost: Boolean(rawAudio?.voiceBoost),
   };
 
   return {
@@ -255,10 +292,10 @@ export function sanitizeProjectPayload(uid: string, project: Project): Sanitized
     aspectRatio,
     durationSec,
     status,
-    isDemo: Boolean(project.isDemo),
-    revision: Math.max(1, Math.round(clampNumber(project.revision ?? 1, 1, 1000000, 1))),
-    activeMediaId: clampString(project.activeMediaId, BP_LIMITS.ID_MAX),
-    activeAudioId: clampString(project.activeAudioId, BP_LIMITS.ID_MAX),
+    isDemo: false,
+    revision: Math.max(1, Math.round(clampNumber(safeProject.revision ?? 1, 1, 1000000, 1))),
+    activeMediaId: clampString(safeProject.activeMediaId, BP_LIMITS.ID_MAX),
+    activeAudioId: clampString(safeProject.activeAudioId, BP_LIMITS.ID_MAX),
     subtitles,
     edit,
     audio,
@@ -282,21 +319,22 @@ export function sanitizeMediaDocPayload(
   projectId: string,
   asset: MediaAsset
 ): SanitizedMediaDocData {
-  const safeAssetId = toSafeFirestoreId(asset.id, 'asset');
-  const storagePath =
-    asset.storagePath && asset.storagePath.startsWith(`users/${uid}/`)
-      ? asset.storagePath.slice(0, BP_LIMITS.STORAGE_PATH_MAX)
-      : `users/${uid}/local/${safeAssetId}`;
+  const safeAsset = asset && typeof asset === 'object' ? asset : ({} as MediaAsset);
+  const safeAssetId = toSafeFirestoreId(
+    typeof safeAsset.id === 'string' && safeAsset.id ? safeAsset.id : 'asset',
+    'asset'
+  );
+  const storagePath = sanitizeStoragePath(safeAsset.storagePath, uid, safeAssetId);
 
   return {
     ownerId: uid,
-    projectId: toSafeFirestoreId(projectId, 'proj'),
-    name: clampString(asset.name, BP_LIMITS.MEDIA_NAME_MAX) || 'media-file',
-    kind: ALLOWED_MEDIA_KINDS.includes(asset.kind) ? asset.kind : 'image',
-    mimeType: clampString(asset.mimeType, BP_LIMITS.MIME_TYPE_MAX) || 'application/octet-stream',
-    sizeBytes: Math.round(clampNumber(asset.sizeBytes, 1, BP_LIMITS.MAX_MEDIA_BYTES, 1024)),
+    projectId: toSafeFirestoreId(typeof projectId === 'string' ? projectId : '', 'proj'),
+    name: clampString(safeAsset.name, BP_LIMITS.MEDIA_NAME_MAX) || 'media-file',
+    kind: ALLOWED_MEDIA_KINDS.includes(safeAsset.kind) ? safeAsset.kind : 'image',
+    mimeType: clampString(safeAsset.mimeType, BP_LIMITS.MIME_TYPE_MAX) || 'application/octet-stream',
+    sizeBytes: Math.round(clampNumber(safeAsset.sizeBytes, 1, BP_LIMITS.MAX_MEDIA_BYTES, 1024)),
     storagePath,
-    durationSec: clampNumber(asset.durationSec, 0, BP_LIMITS.MAX_DURATION_SEC, 0),
+    durationSec: clampNumber(safeAsset.durationSec, 0, BP_LIMITS.MAX_DURATION_SEC, 0),
   };
 }
 

@@ -18,9 +18,11 @@ from __future__ import annotations
 import os
 import shutil
 from typing import Literal, Optional
+from urllib.parse import unquote
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from extractors import (
     DIRECT_UPLOAD_LIMIT_ERROR,
@@ -34,6 +36,7 @@ app = FastAPI(
     version="0.2.0",
     docs_url=None,
     redoc_url=None,
+    openapi_url=None,
 )
 
 
@@ -44,7 +47,11 @@ def _paid_models_enabled() -> bool:
 class MediaJobRequest(BaseModel):
     job_id: str = Field(min_length=4, max_length=128)
     project_id: str = Field(min_length=1, max_length=128)
-    owner_id: str = Field(min_length=1, max_length=128)
+    owner_id: str = Field(
+        min_length=1,
+        max_length=128,
+        pattern=r"^[a-zA-Z0-9_-]{1,128}$",
+    )
     kind: Literal["ffmpeg_render", "ai_video_generate", "voice_clone"]
     idempotency_key: str = Field(min_length=8, max_length=128)
     input_storage_path: Optional[str] = Field(default=None, max_length=512)
@@ -52,6 +59,24 @@ class MediaJobRequest(BaseModel):
     duration_sec: float = Field(default=10.0, ge=1.0, le=120.0)
     aspect_ratio: Literal["16:9", "9:16", "1:1", "4:3"] = "9:16"
     voice_consent_confirmed: bool = False
+
+
+def _is_safe_owner_storage_path(path: str, owner_id: str) -> bool:
+    """Validates storage paths strictly against owner prefix and traversal encodings."""
+    prefix = f"users/{owner_id}/"
+    candidates = (path, unquote(path), unquote(unquote(path)))
+    for candidate in candidates:
+        if (
+            "\x00" in candidate
+            or "\\" in candidate
+            or not candidate.startswith(prefix)
+            or ".." in candidate.split("/")
+        ):
+            return False
+    lowered = path.lower()
+    if any(token in lowered for token in ("%2e%2e", "%2f", "%5c", "%00")):
+        return False
+    return True
 
 
 @app.get("/health")
@@ -120,7 +145,8 @@ async def extract_upload(file: UploadFile = File(...)) -> dict[str, object]:
             detail=DIRECT_UPLOAD_LIMIT_ERROR,
         )
     try:
-        return extract_content(
+        return await run_in_threadpool(
+            extract_content,
             data=data,
             filename=file.filename or "upload",
             content_type=file.content_type or "",
@@ -132,9 +158,8 @@ async def extract_upload(file: UploadFile = File(...)) -> dict[str, object]:
 @app.post("/jobs/dispatch")
 def dispatch_job(job: MediaJobRequest) -> dict[str, object]:
     """Validates job request and enforces consent & cost gates before execution."""
-    if job.input_storage_path and (
-        not job.input_storage_path.startswith(f"users/{job.owner_id}/")
-        or ".." in job.input_storage_path.split("/")
+    if job.input_storage_path and not _is_safe_owner_storage_path(
+        job.input_storage_path, job.owner_id
     ):
         raise HTTPException(
             status_code=403,

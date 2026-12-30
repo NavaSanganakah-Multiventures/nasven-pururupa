@@ -67,6 +67,7 @@ jobs:
       - name: Google Cloud प्रमाणीकरण (Workload Identity Federation)
         uses: google-github-actions/auth@v3
         with:
+          project_id: ${{ vars.FIREBASE_PROJECT_ID }}
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
@@ -77,28 +78,42 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
+          export CLOUDSDK_CORE_PROJECT="$PROJECT_ID"
+          export CLOUDSDK_BILLING_QUOTA_PROJECT="$PROJECT_ID"
+          trap 'rm -f firebase.deploy.json' EXIT
+
+          if [ -z "$DATABASE_ID" ]; then
+            echo "::error::FIRESTORE_DATABASE_ID सेट नहीं है। अनपेक्षित (default) डेटाबेस डिप्लॉय रोकने के लिए production Environment में इसे स्पष्ट रूप से सेट करें (या वास्तविक default होने पर '(default)' दें)।"
+            exit 1
+          fi
+
+          FIREBASE_BIN="./node_modules/.bin/firebase"
+          if [ ! -x "$FIREBASE_BIN" ]; then
+            echo "::error::स्थानीय firebase-tools बाइनरी ($FIREBASE_BIN) नहीं मिला। कृपया पहले npm ci चलाएँ।"
+            exit 1
+          fi
+
           # यदि नामित डेटाबेस ID दिया गया है तो अस्थायी firebase.json में वही जोड़ें (Git में हार्ड-कोड न करें)
-          if [ -n "$DATABASE_ID" ] && [ "$DATABASE_ID" != "(default)" ]; then
+          if [ "$DATABASE_ID" != "(default)" ]; then
             node -e '
               const fs = require("fs");
               const cfg = JSON.parse(fs.readFileSync("firebase.json", "utf8"));
               cfg.firestore.database = process.env.DATABASE_ID;
               fs.writeFileSync("firebase.deploy.json", JSON.stringify(cfg, null, 2));
             '
-            CFG_ARG="--config firebase.deploy.json"
+            CFG_ARGS=(--config firebase.deploy.json)
           else
-            CFG_ARG="--config firebase.json"
+            CFG_ARGS=(--config firebase.json)
           fi
 
           case "$TARGET" in
             firestore-rules-and-indexes)
-              npx firebase-tools deploy $CFG_ARG --project "$PROJECT_ID" --only firestore:rules,firestore:indexes --non-interactive
+              "$FIREBASE_BIN" deploy "${CFG_ARGS[@]}" --project "$PROJECT_ID" --only firestore:rules,firestore:indexes --non-interactive
               ;;
             storage-rules)
-              npx firebase-tools deploy $CFG_ARG --project "$PROJECT_ID" --only storage --non-interactive
+              "$FIREBASE_BIN" deploy "${CFG_ARGS[@]}" --project "$PROJECT_ID" --only storage --non-interactive
               ;;
             all-rules)
-              npx firebase-tools deploy $CFG_ARG --project "$PROJECT_ID" --only firestore:rules,firestore:indexes,storage --non-interactive
+              "$FIREBASE_BIN" deploy "${CFG_ARGS[@]}" --project "$PROJECT_ID" --only firestore:rules,firestore:indexes,storage --non-interactive
               ;;
           esac
-          rm -f firebase.deploy.json

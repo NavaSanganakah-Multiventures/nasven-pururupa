@@ -3,6 +3,8 @@ name: Security — सुरक्षा एवं सीक्रेट जा�
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
   schedule:
     - cron: "0 3 * * 1" # हर सोमवार 03:00 UTC
   workflow_dispatch:
@@ -21,7 +23,7 @@ jobs:
 
       - name: संभावित हार्ड-कोडेड सीक्रेट या निजी कुंजी की जाँच
         run: |
-          if git grep -nE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|AIza[0-9A-Za-z_-]{35}' -- . ':!firebase-applet-config.json' ':!.github/workflows/security.yml'; then
+          if git grep -nE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|AIza[0-9A-Za-z_-]{35}|\bghp_[0-9A-Za-z]{36}\b|\bgithub_pat_[0-9A-Za-z_]{22,}\b|\bsk-[0-9A-Za-z_-]{20,}\b' -- . ':!firebase-applet-config.json' ':!.github/workflows/security.yml'; then
             echo "::error::रिपॉज़िटरी में संभावित सीक्रेट/निजी कुंजी मिली है!"
             exit 1
           fi
@@ -43,4 +45,4 @@ jobs:
           cache: npm
 
       - name: प्रोडक्शन निर्भरता ऑडिट (High/Critical)
-        run: npm audit --omit=dev --audit-level=high || echo "::warning::npm audit में समीक्षा योग्य अलर्ट मिले हैं।"
+        run: npm audit --omit=dev --audit-level=high

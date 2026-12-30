@@ -199,7 +199,7 @@ export function DashboardView({
                 className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 ${dbLoading || dbSyncing ? 'animate-spin' : ''}`}
+                  className={`h-3.5 w-3.5 ${dbLoading || dbSyncing ? 'motion-safe:animate-spin' : ''}`}
                   aria-hidden="true"
                 />
               </button>

@@ -189,7 +189,7 @@ export function LoginGateView({
               >
                 {signingIn ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
                     {isHi ? 'साइन इन प्रक्रिया जारी है…' : 'Signing in…'}
                   </>
                 ) : (

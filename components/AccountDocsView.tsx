@@ -292,23 +292,23 @@ export function AccountDocsView({
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 pl-6">
+              <div className="flex flex-wrap items-center gap-2 sm:pl-6">
                 <button
                   type="button"
                   onClick={onPushToCloud}
                   disabled={!dbStatus?.syncReady || dbSyncing}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-left text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-normal sm:whitespace-nowrap"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${dbSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${dbSyncing ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
                   {dbSyncing ? 'सिंक हो रहा है…' : 'पूरा कार्यक्षेत्र Firestore में सिंक करें'}
                 </button>
                 <button
                   type="button"
                   onClick={onPullFromCloud}
                   disabled={!dbStatus?.syncReady || dbSyncing}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-normal sm:whitespace-nowrap"
                 >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Firestore से ताज़ा लाएँ
                 </button>
               </div>

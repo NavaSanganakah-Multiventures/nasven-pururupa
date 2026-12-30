@@ -45,11 +45,19 @@ input[type="range"].studio-slider {
   height: 4px;
   border-radius: 9999px;
   background: #cbd5e1;
-  outline: none;
+}
+
+input[type="range"].studio-slider:focus-visible {
+  outline: 2px solid #1e3a5f;
+  outline-offset: 3px;
 }
 
 html.dark input[type="range"].studio-slider {
   background: #334155;
+}
+
+html.dark input[type="range"].studio-slider:focus-visible {
+  outline-color: #38bdf8;
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb {
