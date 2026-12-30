@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
 import { isAllowedRequestOrigin } from '@/lib/oauth';
 import { redactSecrets } from '@/lib/redact';
+import { recordShadowUsageSession } from '@/lib/usage-recorder';
 
 const MAX_DIRECT_EXTRACT_BYTES = 30 * 1024 * 1024; // 30 MiB (fits under Cloud Run 32 MiB HTTP/1 limit)
 const MAX_MULTIPART_CONTENT_LENGTH = 31 * 1024 * 1024; // allows multipart framing overhead under 32 MiB
@@ -167,40 +168,54 @@ export async function POST(req: NextRequest) {
       headers.set('Authorization', `Bearer ${idToken}`);
     }
 
-    const upstream = await fetch(`${workerBaseUrl}/extract`, {
-      method: 'POST',
-      headers,
-      body: forwardForm,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(60_000),
-    });
+    const startedAtMs = Date.now();
+    let outcome: 'completed' | 'failed' = 'failed';
+    try {
+      const upstream = await fetch(`${workerBaseUrl}/extract`, {
+        method: 'POST',
+        headers,
+        body: forwardForm,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(60_000),
+      });
 
-    if (upstream.status >= 300 && upstream.status < 400) {
-      return NextResponse.json(
-        {
-          code: 'WORKER_REDIRECT_BLOCKED',
-          error: 'Python वर्कर से अमान्य रीडायरेक्ट प्राप्त हुआ।',
-        },
-        { status: 502 }
-      );
+      if (upstream.status >= 300 && upstream.status < 400) {
+        return NextResponse.json(
+          {
+            code: 'WORKER_REDIRECT_BLOCKED',
+            error: 'Python वर्कर से अमान्य रीडायरेक्ट प्राप्त हुआ।',
+          },
+          { status: 502 }
+        );
+      }
+
+      const data = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) {
+        const detail =
+          data && typeof data === 'object' && 'detail' in data && typeof data.detail === 'string'
+            ? redactSecrets(data.detail)
+            : 'Python वर्कर से एक्सट्रैक्शन विफल रहा।';
+        return NextResponse.json(
+          {
+            code: 'WORKER_ERROR',
+            error: detail,
+          },
+          { status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502 }
+        );
+      }
+
+      outcome = 'completed';
+      return NextResponse.json(data);
+    } finally {
+      const endedAtMs = Date.now();
+      await recordShadowUsageSession({
+        ownerSub: auth.session.user.sub,
+        modelId: 'extract-cpu-v1',
+        startedAtMs,
+        endedAtMs,
+        outcome,
+      });
     }
-
-    const data = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
-      const detail =
-        data && typeof data === 'object' && 'detail' in data && typeof data.detail === 'string'
-          ? redactSecrets(data.detail)
-          : 'Python वर्कर से एक्सट्रैक्शन विफल रहा।';
-      return NextResponse.json(
-        {
-          code: 'WORKER_ERROR',
-          error: detail,
-        },
-        { status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502 }
-      );
-    }
-
-    return NextResponse.json(data);
   } catch (err) {
     const message = redactSecrets(
       err instanceof Error ? err.message : 'वर्कर से संपर्क नहीं हो सका।'

@@ -1,7 +1,7 @@
 # टाइम-आधारित (Compute-Hour) AI बिलिंग विनिर्देश — NASVEN Pururupa
 
-> **स्थिति:** **Shadow Metering नींव तैयार (`₹0 / $0` चार्ज)** — `lib/compute-billing.ts` व read-only `/api/billing/*` APIs लागू हैं; लाइव वर्कर/AI रूट्स पर स्वतः `usage_sessions` रिकॉर्डिंग हुक और लाइव USD→INR FX फ़ेचर अगले PR में जुड़ेंगे। सभी सशुल्क/GPU मॉडल अभी `enabled: false` हैं।  
-> **संदर्भ:** `lib/compute-billing.ts`, `GET /api/billing/models`, `GET /api/billing/usage`
+> **स्थिति:** **Shadow Metering सक्रिय (`₹0 / $0` चार्ज)** — `lib/compute-billing.ts`, लाइव कैश्ड FX फ़ेचर (`lib/fx-rate.ts`), `recordShadowUsageSession` (`lib/usage-recorder.ts`), और `/api/worker/extract` पर स्वतः shadow रिकॉर्डिंग हुक लागू हैं। सभी सशुल्क/GPU मॉडल अभी `enabled: false` हैं।  
+> **संदर्भ:** `lib/compute-billing.ts`, `lib/fx-rate.ts`, `lib/usage-recorder.ts`, `GET /api/billing/models`, `GET /api/billing/usage`
 
 ---
 
