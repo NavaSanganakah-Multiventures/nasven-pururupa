@@ -3,8 +3,11 @@ import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
 import { getGeminiAudioClient } from '@/lib/gemini-server';
 import { isAllowedRequestOrigin } from '@/lib/oauth';
 import { redactSecrets } from '@/lib/redact';
-
-const MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024; // 10 MB
+import {
+  MAX_TRANSCRIBE_BYTES,
+  MAX_TRANSCRIBE_CONTENT_LENGTH,
+  isContentLengthOverLimit,
+} from '@/lib/upload-limits';
 const ALLOWED_AUDIO_MIMES = new Set([
   'audio/mpeg',
   'audio/mp3',
@@ -26,6 +29,16 @@ export async function POST(req: NextRequest) {
 
   const auth = await requireAuthenticatedSessionAsync(req);
   if (!auth.ok) return auth.response;
+
+  if (isContentLengthOverLimit(req.headers.get('content-length'), MAX_TRANSCRIBE_CONTENT_LENGTH)) {
+    return NextResponse.json(
+      {
+        code: 'PAYLOAD_TOO_LARGE',
+        error: 'ऑडियो फ़ाइल का आकार 10 MB के भीतर होना चाहिए।',
+      },
+      { status: 413 }
+    );
+  }
 
   try {
     const formData = await req.formData();
