@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
         limit: 50,
         hasMore: false,
         recentTotals: {
-          billableSeconds: 0,
+          billableMs: 0,
           billedAmountInr: 0,
           billedAmountUsd: 0,
         },
@@ -43,13 +43,13 @@ export async function GET(req: NextRequest) {
     const hasMore = snap.docs.length > limit;
     const pageDocs = hasMore ? snap.docs.slice(0, limit) : snap.docs;
     const sessions = pageDocs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    let totalSeconds = 0;
+    let totalMs = 0;
     let totalInr = 0;
     let totalUsd = 0;
 
     for (const s of sessions as Array<Record<string, unknown>>) {
-      if (typeof s.billableSeconds === 'number' && Number.isFinite(s.billableSeconds)) {
-        totalSeconds += s.billableSeconds;
+      if (typeof s.billableMs === 'number' && Number.isFinite(s.billableMs)) {
+        totalMs += s.billableMs;
       }
       if (typeof s.billedAmountInr === 'number' && Number.isFinite(s.billedAmountInr)) {
         totalInr += s.billedAmountInr;
@@ -61,14 +61,15 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       billingMode: 'shadow',
+      billingUnit: 'compute_ms',
       source: 'firestore',
       sessions,
       limit,
       hasMore,
       recentTotals: {
-        billableSeconds: totalSeconds,
-        billedAmountInr: Math.round(totalInr * 10_000) / 10_000,
-        billedAmountUsd: Math.round(totalUsd * 10_000) / 10_000,
+        billableMs: totalMs,
+        billedAmountInr: Math.round(totalInr * 1_000_000) / 1_000_000,
+        billedAmountUsd: Math.round(totalUsd * 1_000_000) / 1_000_000,
       },
     });
   } catch (err) {

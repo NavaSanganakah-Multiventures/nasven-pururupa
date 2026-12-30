@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
-import { AI_MODEL_RATE_CARD } from '@/lib/compute-billing';
+import { AI_MODEL_RATE_CARD, DEFAULT_MIN_BILLABLE_MS } from '@/lib/compute-billing';
 
 /**
- * Returns the model-wise time-based (compute-hour / per-second) rate card for
- * authenticated users. Paid / GPU models remain disabled until Director approval.
+ * Returns the model-wise time-based (compute-hour / exact millisecond with 3s minimum)
+ * rate card in dual currency (USD base + INR live exchange rate when wired).
+ * Paid / GPU models remain disabled until Director approval.
  */
 export async function GET(req: NextRequest) {
   const auth = await requireAuthenticatedSessionAsync(req);
@@ -12,12 +13,15 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     billingMode: 'shadow',
-    billingUnit: 'compute_second',
-    rounding: 'ceil_second',
+    billingUnit: 'compute_ms',
+    minBillableMs: DEFAULT_MIN_BILLABLE_MS,
+    rounding: 'exact_ms_after_min',
+    currencies: ['USD', 'INR'],
+    fxMode: 'live_snapshot_per_session',
     noteHi:
-      'वर्तमान में Shadow Metering सक्रिय है (₹0 / $0 शुल्क)। केवल सक्रिय निष्पादन सेकंड मापे जाएँगे; कतार या विफल जॉब का कोई शुल्क नहीं लगेगा।',
+      'वर्तमान में Shadow Metering नींव तैयार है (₹0 / $0 शुल्क)। प्रत्येक पूर्ण जॉब पर न्यूनतम 3 सेकंड (3,000 ms) और उसके बाद सटीक मिलीसेकंड (ms) गणना होगी; दोनों मुद्राओं (USD/INR) में लाइव एक्सचेंज रेट स्नैपशॉट लॉक होगा।',
     noteEn:
-      'Shadow metering is currently active (₹0 / $0 charged). Only active execution seconds are metered; queue wait and failed jobs are free.',
+      'Shadow metering foundation is active (₹0 / $0 charged). Completed jobs use a 3-second (3,000 ms) minimum followed by exact millisecond metering, with dual-currency (USD/INR) live FX snapshots locked per session.',
     models: AI_MODEL_RATE_CARD,
   });
 }

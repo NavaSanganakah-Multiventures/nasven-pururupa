@@ -27,8 +27,8 @@
 - `POST /api/ai/transcribe` — `gemini-3.5-transcribe` द्वारा अपलोड किए गए ऑडियो से कैप्शन/ट्रांसक्रिप्शन (आकार सीमा 10 MiB; `413` pre-check सहित)।
 - `POST /api/ai/image` — Phase 2 (वर्तमान में `503 APPROVAL_REQUIRED` लौटाता है जब तक डायरेक्टर सशुल्क मॉडल चालू न करें)।
 - `POST /api/ai/video` — Phase 2 (वर्तमान में `503 APPROVAL_REQUIRED` लौटाता है)।
-- `GET /api/billing/models` — लॉगिन किए यूज़र के लिए टाइम-आधारित (Compute-Hour) मॉडल रेट कार्ड (`billingMode: "shadow"`, `billingUnit: "compute_second"`)।
-- `GET /api/billing/usage` — केवल वर्तमान लॉगिन किए यूज़र के अपने वास्तविक `users/{ownerId}/usage_sessions` रिकॉर्ड व कुल उपयोग सेकंड (`₹0 / $0` shadow मोड)।
+- `GET /api/billing/models` — लॉगिन किए यूज़र के लिए टाइम-आधारित (Compute-Hour) मॉडल रेट कार्ड (`billingMode: "shadow"`, `billingUnit: "compute_ms"`, `minBillableMs: 3000`, `USD`/`INR` लाइव FX स्नैपशॉट योजना)।
+- `GET /api/billing/usage` — केवल वर्तमान लॉगिन किए यूज़र के अपने वास्तविक `users/{ownerId}/usage_sessions` रिकॉर्ड व `recentTotals` (`billableMs`, `hasMore: boolean`, `₹0 / $0` shadow मोड)।
 
 ## 4. प्रमाणीकरण व Firestore सर्वर ब्रिज रूट
 - `GET /api/auth/url`, `GET /auth/callback`, `GET /api/auth/status`, `POST /api/auth/logout` — **NASVEN Account (`nasven-system`) OIDC + PKCE S256** प्रमाणीकरण प्रवाह।
