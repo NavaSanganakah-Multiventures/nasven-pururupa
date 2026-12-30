@@ -1,6 +1,6 @@
 # प्रोजेक्ट मैप व आर्किटेक्चर निर्णय (Single Source of Truth) — NASVEN Pururupa
 
-> **अंतिम सत्यापित स्थिति:** `main` HEAD `82e031f` (30 दिसंबर 2026)  
+> **अंतिम सत्यापित स्थिति:** `main` HEAD `b9f83bb` (30 दिसंबर 2026 — PR #20–#23 मर्ज व `https://pururupa.nasven.com` पर लाइव सत्यापित)  
 > यह दस्तावेज़ तय करता है कि **कौन-सा प्रोजेक्ट किस काम के लिए है**, **हम क्या कर रहे हैं**, और **हम क्या नहीं कर रहे हैं** — ताकि भविष्य में हर सेटअप, डिप्लॉय और सीक्रेट प्रबंधन हमेशा एक जैसा और सुरक्षित रहे।
 
 ---
@@ -12,9 +12,11 @@
 | **Central Hub (`nasven`)** | Project ID: `nasven` (`616252122713`) | सेंट्रल **Workload Identity Federation** (`github-pool` / `github-provider`), डिप्लॉय Service Account (`github-firebase-deploy@nasven.iam.gserviceaccount.com`), और सेंट्रल **Secret Manager** (`pururupa-github-vars` आदि) |
 | **App Project (`nasven-pururupa`)** | Project ID: `nasven-pururupa` (`686708020154`) | लाइव **Firebase App Hosting** (`asia-southeast1`), **Firestore** (`ai-studio-remixnasvenpurur-109016d9-913a-4bf5-bd39-f3322edc8b35`), **Cloud Storage** (`gs://nasven-pururupa.firebasestorage.app`), **Artifact Registry** (`cloud-run-source-deploy`, `us-central1`) और **Cloud Run Python Worker** |
 | **लाइव वेब ऐप** | `https://pururupa.nasven.com` | Next.js 15 App Hosting (`minInstances: 0`, `maxInstances: 2`, `concurrency: 40`, अनिवार्य NASVEN OIDC लॉगिन, असली Firestore ऑटो-सिंक, शून्य डेमो डेटा) |
-| **Cloud Run Python Worker** | `https://nasven-pururupa-worker-686708020154.us-central1.run.app` (`us-central1`, Tier 1) | प्राइवेट (`--no-allow-unauthenticated`, IAM `roles/run.invoker`), `--min-instances 0`, `--max-instances 2`, `1 vCPU`, `1Gi`, `PURURUPA_ENABLE_PAID_WORKER_MODELS=false` |
+| **मोबाइल ऐप (Flutter)** | `mobile/flutter/` (`com.nasven.pururupa`, Android APK CI तैयार) | Material 3 Android/iOS ऐप (GitHub Actions `.github/workflows/flutter-android-apk.yml` से APK artifact बिल्ड) |
+| **Cloud Run Python Worker** | `https://nasven-pururupa-worker-686708020154.us-central1.run.app` (`us-central1`, Tier 1) | प्राइवेट (`--no-allow-unauthenticated`, IAM `roles/run.invoker`), `--min-instances 0`, `--max-instances 2`, `--concurrency 4`, `1 vCPU`, `1Gi`, `PURURUPA_ENABLE_PAID_WORKER_MODELS=false` |
 | **NASVEN System (SSO / Core)** | Repo: `NavaSanganakah-Multiventures/nasven-system` + **Neon PostgreSQL** + `https://api.nasven.com` | केवल **Single Sign-On (OIDC / PKCE)** (`nasven_pururupa_web` → `https://pururupa.nasven.com/auth/callback`, `0109_pururupa_oidc_client.sql`)। `nasven-pururupa` अभी **पूरी तरह अलग** है |
 | **Edge / भविष्य की मीडिया डिलीवरी** | Cloudflare (DNS / WAF, भविष्य में **R2**) | `nasven.com` एज सुरक्षा; बड़े वीडियो/ऑडियो आउटपुट के लिए भविष्य में **Zero Egress** R2 स्टोरेज अडैप्टर |
+| **AI बिलिंग मॉडल** | **Time-Based (Compute-Hour)** — [`docs/COMPUTE_TIME_BILLING.md`](./COMPUTE_TIME_BILLING.md) | टोकन-आधारित के बजाय प्रति-मॉडल सक्रिय कंप्यूट सेकंड बिलिंग (अभी **Shadow Metering**, `₹0 / $0` चार्ज) |
 
 ---
 

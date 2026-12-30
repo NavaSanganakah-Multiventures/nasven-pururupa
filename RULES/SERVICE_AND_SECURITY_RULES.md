@@ -36,9 +36,10 @@
 9. **Cross-Project Cloud Build Isolation:** `worker-deploy.yml` में `google-github-actions/auth` का `project_id` और `CLOUDSDK_CORE_PROJECT` हमेशा `FIREBASE_PROJECT_ID` (`nasven-pururupa`) पर सीमित रहेंगे — सेंट्रल `nasven` प्रोजेक्ट में बिल्ड नहीं चलेगा।
 10. **Clean Deploy Ignore Rule:** App Hosting के अस्थायी `apphosting.ignore` में कभी bare `"worker"` न लिखें (`"worker/**"` उपयोग करें)।
 
-### C. लागत और AI सुरक्षा
+### C. लागत, टाइम-आधारित बिलिंग और AI सुरक्षा
 11. **सशुल्क मॉडल गेट:** `PURURUPA_ENABLE_PAID_AI_MODELS` और `PURURUPA_ENABLE_PAID_WORKER_MODELS` दोनों डायरेक्टर की लिखित मंज़ूरी के बिना `"false"` रहेंगे।
 12. **Free Tier अनुपालन:** Free Tier कोटा बढ़ाने के लिए अलग-अलग बिलिंग अकाउंट न बनाएँ — एक बिलिंग अकाउंट + अलग प्रोजेक्ट्स + सिंगल-JSON सीक्रेट्स + `--min-instances 0` + बजट अलर्ट का उपयोग करें।
+13. **टाइम-आधारित बिलिंग अखंडता (`docs/COMPUTE_TIME_BILLING.md`):** केवल सर्वर-साइड टाइमस्टैम्प मान्य होंगे (क्लाइंट `duration` नहीं)। सभी बैलेंस/क्रेडिट `Reserve → Settle / Refund` बदलाव केवल Firestore `runTransaction()` + `idempotencyKey` के साथ ही होंगे; कतार में इंतज़ार व विफल/रद्द जॉब का शुल्क हमेशा `0` रहेगा।
 
 ---
 
