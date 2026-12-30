@@ -46,21 +46,27 @@ export async function GET(req: NextRequest) {
     let totalMs = 0;
     let totalInr = 0;
     let totalUsd = 0;
+    let hasLiveEntries = false;
 
     for (const s of sessions as Array<Record<string, unknown>>) {
+      if (s.billingMode === 'live') {
+        hasLiveEntries = true;
+      }
       if (typeof s.billableMs === 'number' && Number.isFinite(s.billableMs)) {
         totalMs += s.billableMs;
       }
-      if (typeof s.billedAmountInr === 'number' && Number.isFinite(s.billedAmountInr)) {
-        totalInr += s.billedAmountInr;
-      }
-      if (typeof s.billedAmountUsd === 'number' && Number.isFinite(s.billedAmountUsd)) {
-        totalUsd += s.billedAmountUsd;
+      if (s.billingMode === 'live') {
+        if (typeof s.billedAmountInr === 'number' && Number.isFinite(s.billedAmountInr)) {
+          totalInr += s.billedAmountInr;
+        }
+        if (typeof s.billedAmountUsd === 'number' && Number.isFinite(s.billedAmountUsd)) {
+          totalUsd += s.billedAmountUsd;
+        }
       }
     }
 
     return NextResponse.json({
-      billingMode: 'shadow',
+      billingMode: hasLiveEntries ? 'mixed' : 'shadow',
       billingUnit: 'compute_ms',
       source: 'firestore',
       sessions,
