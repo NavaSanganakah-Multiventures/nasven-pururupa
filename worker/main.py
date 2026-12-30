@@ -62,21 +62,26 @@ class MediaJobRequest(BaseModel):
 
 
 def _is_safe_owner_storage_path(path: str, owner_id: str) -> bool:
-    """Validates storage paths strictly against owner prefix and traversal encodings."""
+    """Validates storage paths strictly against owner prefix and N-level traversal encodings."""
     prefix = f"users/{owner_id}/"
-    candidates = (path, unquote(path), unquote(unquote(path)))
-    for candidate in candidates:
+    current = path
+    for _ in range(6):
         if (
-            "\x00" in candidate
-            or "\\" in candidate
-            or not candidate.startswith(prefix)
-            or ".." in candidate.split("/")
+            "\x00" in current
+            or "\\" in current
+            or not current.startswith(prefix)
+            or ".." in current.split("/")
         ):
             return False
-    lowered = path.lower()
-    if any(token in lowered for token in ("%2e%2e", "%2f", "%5c", "%00")):
-        return False
-    return True
+        lowered = current.lower()
+        if any(token in lowered for token in ("%2e%2e", "%2f", "%5c", "%00")):
+            return False
+        decoded = unquote(current)
+        if decoded == current:
+            return True
+        current = decoded
+    # Reject paths that still mutate after 5 decoding rounds (deeply nested encoding).
+    return False
 
 
 @app.get("/health")

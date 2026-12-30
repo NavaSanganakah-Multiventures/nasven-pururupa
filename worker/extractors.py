@@ -395,15 +395,15 @@ def extract_content(
             text = "\n".join(paragraphs)
         except ValueError:
             raise
-        except (
-            PackageNotFoundError,
-            zipfile.BadZipFile,
-            ET.ParseError,
-            KeyError,
-            OSError,
-            TypeError,
-        ) as exc:
-            raise ValueError("DOCX फ़ाइल पार्स नहीं हो सकी (अमान्य या क्षतिग्रस्त प्रारूप)।") from exc
+        except Exception as exc:
+            # python-docx uses lxml, which raises XMLSyntaxError/LxmlError outside stdlib ET.ParseError.
+            err_name = type(exc).__name__
+            if isinstance(
+                exc,
+                (PackageNotFoundError, zipfile.BadZipFile, ET.ParseError, KeyError, OSError, TypeError),
+            ) or err_name in {"XMLSyntaxError", "LxmlError"}:
+                raise ValueError("DOCX फ़ाइल पार्स नहीं हो सकी (अमान्य या क्षतिग्रस्त प्रारूप)।") from exc
+            raise
 
     elif kind == "image":
         import PIL  # type: ignore[import-not-found]

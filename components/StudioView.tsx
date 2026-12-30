@@ -525,7 +525,16 @@ export function StudioView({
         probe.onloadedmetadata = () =>
           resolve(Number.isFinite(probe.duration) ? probe.duration : 10);
         probe.onerror = () => resolve(10);
-        probe.src = url;
+        try {
+          const parsedUrl = new URL(url);
+          if (parsedUrl.protocol === 'blob:' && parsedUrl.origin === window.location.origin) {
+            probe.src = parsedUrl.toString();
+          } else {
+            resolve(10);
+          }
+        } catch {
+          resolve(10);
+        }
       });
     }
 

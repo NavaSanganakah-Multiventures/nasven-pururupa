@@ -948,6 +948,7 @@ function PururupaAppInner() {
     } finally {
       createdUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
       createdUrlsRef.current = [];
+      await repo.clearAll();
       projectsRef.current = [];
       jobsRef.current = [];
       setProjects([]);
@@ -956,10 +957,10 @@ function PururupaAppInner() {
       setDbStatus(null);
       setDbError(null);
       setLastDbSyncAt(null);
-      setPreferences((p) => ({ ...p, authMode: 'local' }));
+      setPreferences(createDefaultPreferences());
       notify(locale === 'hi' ? 'साइन आउट हो गए।' : 'Signed out.');
     }
-  }, [cancelPendingProjectSyncs, locale, notify, signOutNasven]);
+  }, [cancelPendingProjectSyncs, locale, notify, repo, signOutNasven]);
 
   const navItems: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
     { id: 'dashboard', label: t(locale, 'navDashboard'), icon: Home },
