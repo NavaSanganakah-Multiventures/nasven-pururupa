@@ -65,7 +65,7 @@ test('malformed multipart does not get misclassified as oversized', async () => 
 });
 
 test('missing or unsupported Content-Type rejects as a client error', async () => {
-  const stream = new ReadableStream<Uint8Array>({
+  const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
     start(controller) { controller.close(); },
   });
   await assert.rejects(
