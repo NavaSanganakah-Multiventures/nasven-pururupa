@@ -2,6 +2,8 @@
 
 यह फ़ोल्डर (`RULES/`) इस रिपॉज़िटरी के सभी अनिवार्य इंजीनियरिंग, सुरक्षा, लाइसेंस और संवाद नियमों का एकमात्र स्रोत है। किसी भी कोड परिवर्तन से पहले इन नियमों की जाँच आवश्यक है।
 - **सेवा मैट्रिक्स व सख़्त सुरक्षा नियंत्रण:** [`RULES/SERVICE_AND_SECURITY_RULES.md`](./SERVICE_AND_SECURITY_RULES.md)
+- **API वर्जनिंग, PR/AI रिव्यू, प्रदर्शन व लागत शासन:** [`RULES/API_VERSIONING_AND_PR_GOVERNANCE.md`](./API_VERSIONING_AND_PR_GOVERNANCE.md)
+- **मैन्युअल ₹1 ऑफर व कूपन रनबुक:** [`docs/MANUAL_OFFER_ACTIVATION.md`](../docs/MANUAL_OFFER_ACTIVATION.md)
 - **लाइव प्रोजेक्ट मैप व रनबुक:** [`docs/PROJECT_MAP_AND_DECISIONS.md`](../docs/PROJECT_MAP_AND_DECISIONS.md)
 
 ## 1. उत्पाद पहचान और अलगाव
