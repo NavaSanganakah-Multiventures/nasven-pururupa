@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   readBoundedFormData,
   RequestBodyTooLargeError,
+  InvalidMultipartRequestError,
 } from './upload-limits';
 
 async function multipartFixture(extra = '') {
@@ -60,8 +61,38 @@ test('malformed multipart does not get misclassified as oversized', async () => 
   const request = new Response('invalid multipart', {
     headers: { 'content-type': 'multipart/form-data; boundary=sample' },
   });
-  await assert.rejects(readBoundedFormData(request, 1024), (error: unknown) => {
-    assert.ok(!(error instanceof RequestBodyTooLargeError));
-    return true;
+  await assert.rejects(readBoundedFormData(request, 1024), InvalidMultipartRequestError);
+});
+
+test('missing or unsupported Content-Type rejects as a client error', async () => {
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) { controller.close(); },
   });
+  await assert.rejects(
+    readBoundedFormData({ body: stream, headers: new Headers() }, 1024),
+    InvalidMultipartRequestError
+  );
+  await assert.rejects(
+    readBoundedFormData(new Response('text/plain'), 1024),
+    InvalidMultipartRequestError
+  );
+});
+
+test('no-progress stream is cancelled without an endless read loop', async () => {
+  let cancelled = false;
+  let pulls = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulls += 1;
+      controller.enqueue(new Uint8Array(0));
+    },
+    cancel() { cancelled = true; },
+  });
+  const request = new Response(stream, {
+    headers: { 'content-type': 'multipart/form-data; boundary=sample' },
+  });
+  await assert.rejects(readBoundedFormData(request, 1024), InvalidMultipartRequestError);
+  assert.ok(cancelled);
+  assert.ok(pulls <= 33);
+  assert.equal(request.body?.locked, false);
 });
