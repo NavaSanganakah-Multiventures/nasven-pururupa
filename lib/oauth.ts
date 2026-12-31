@@ -586,7 +586,8 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
           'OAuth session delete failed:',
           redactSecrets(err instanceof Error ? err.message : String(err))
         );
-        return null;
+        // A failed transaction is not the same as a missing/expired session.
+        throw new Error('OAuth session deletion failed');
       }
     },
   };
@@ -656,6 +657,19 @@ export async function deleteSessionAsync(
 ): Promise<SessionEntry | null> {
   if (!sessionId) return null;
   return resolveOAuthStore(store).deleteSession(sessionId);
+}
+
+/** Keep a failed revocation distinct from successful/idempotent local sign-out. */
+export async function revokeLocalSession(
+  sessionId: string | undefined,
+  store?: OAuthStore
+): Promise<{ ok: true; removed: SessionEntry | null } | { ok: false }> {
+  try {
+    return { ok: true, removed: await deleteSessionAsync(sessionId, store) };
+  } catch {
+    // Never return storage exception details or access tokens on failure.
+    return { ok: false };
+  }
 }
 
 export function renderOAuthCallbackHtml(success: boolean, errorMessage?: string): string {
