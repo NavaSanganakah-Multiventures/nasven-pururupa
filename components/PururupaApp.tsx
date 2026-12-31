@@ -504,13 +504,17 @@ function PururupaAppInner() {
           jobs: jobs.slice(0, 30),
         }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; syncedAt?: string };
+      const data = (await res.json().catch(() => ({}))) as { code?: string; error?: string; syncedAt?: string };
       if (!res.ok) {
         const msg =
-          data.error ||
-          (locale === 'hi'
-            ? 'Firestore में डेटा सहेजा नहीं जा सका।'
-            : 'Could not save data to Firestore.');
+          data.code === 'REVISION_CONFLICT'
+            ? locale === 'hi'
+              ? 'एक या अधिक प्रोजेक्ट दूसरे टैब या डिवाइस से अपडेट हो चुके हैं। अपना काम सुरक्षित रखें और क्लाउड प्रोजेक्ट की समीक्षा करें।'
+              : 'One or more projects changed in another tab or device. Keep your local edits safe and review the cloud projects before syncing.'
+            : data.error ||
+              (locale === 'hi'
+                ? 'Firestore में डेटा सहेजा नहीं जा सका।'
+                : 'Could not save data to Firestore.');
         setDbError(msg);
         notify(msg, 'error');
         return;
