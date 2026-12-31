@@ -26,46 +26,86 @@ export class RequestBodyTooLargeError extends Error {
   }
 }
 
+/** A malformed, missing, or stalled multipart request is a client error. */
+export class InvalidMultipartRequestError extends Error {
+  constructor() {
+    super('Invalid multipart request body');
+    this.name = 'InvalidMultipartRequestError';
+  }
+}
+
+const MAX_EMPTY_CHUNKS = 32;
+
 /**
- * Bound the entire body before handing it to multipart parsing. File-size
- * validation still applies independently after parsing; extra fields and
- * multipart framing count toward this request-level cap.
+ * Count the entire body before each chunk reaches the multipart parser.
+ * This adds no separate full-body buffer; the parser itself may retain data.
+ * Extra fields and multipart framing count toward the request-level cap.
  */
 export async function readBoundedFormData(
   request: Pick<Request, 'body' | 'headers'>,
   maxBytes: number
 ): Promise<FormData> {
   const contentType = request.headers.get('content-type');
-  if (!contentType) throw new TypeError('Content-Type is required');
-  if (!request.body) throw new TypeError('Request body is required');
+  if (!contentType || !/^multipart\/form-data(?:\s*;|$)/i.test(contentType) || !request.body) {
+    throw new InvalidMultipartRequestError();
+  }
 
   const reader = request.body.getReader();
-  let bytes = new Uint8Array(0);
+  let released = false;
+  let failure: unknown;
   let size = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value.byteLength > maxBytes - size) {
-        // Cancel without waiting on a potentially stalled input source.
-        void reader.cancel().catch(() => {});
-        throw new RequestBodyTooLargeError();
-      }
-      const nextSize = size + value.byteLength;
-      if (nextSize > bytes.byteLength) {
-        const capacity = Math.min(maxBytes, Math.max(nextSize, bytes.byteLength * 2, 64 * 1024));
-        const grown = new Uint8Array(capacity);
-        grown.set(bytes.subarray(0, size));
-        bytes = grown;
-      }
-      bytes.set(value, size);
-      size = nextSize;
-    }
-  } finally {
+
+  function release() {
+    if (released) return;
+    released = true;
     reader.releaseLock();
   }
 
-  return new Response(bytes.subarray(0, size), {
-    headers: { 'content-type': contentType },
-  }).formData();
+  function cancel() {
+    if (released) return;
+    // Do not wait on a potentially stalled input source.
+    void reader.cancel().catch(() => {});
+    release();
+  }
+
+  const limited = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        for (let empty = 0; empty < MAX_EMPTY_CHUNKS; empty += 1) {
+          const { done, value } = await reader.read();
+          if (done) {
+            release();
+            controller.close();
+            return;
+          }
+          if (!value.byteLength) continue;
+          if (value.byteLength > maxBytes - size) {
+            throw new RequestBodyTooLargeError();
+          }
+          size += value.byteLength;
+          controller.enqueue(value);
+          return;
+        }
+        throw new InvalidMultipartRequestError();
+      } catch (err) {
+        failure = err;
+        cancel();
+        controller.error(err);
+      }
+    },
+    cancel,
+  });
+
+  try {
+    return await new Response(limited, {
+      headers: { 'content-type': contentType },
+    }).formData();
+  } catch (err) {
+    // Preserve an explicit limit error even if a multipart parser wraps it.
+    if (failure instanceof RequestBodyTooLargeError) throw failure;
+    if (err instanceof RequestBodyTooLargeError) throw err;
+    throw new InvalidMultipartRequestError();
+  } finally {
+    cancel();
+  }
 }
