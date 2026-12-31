@@ -14,6 +14,7 @@ import {
   ScanText,
   Search,
   Shield,
+  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
@@ -42,6 +43,7 @@ import type {
 } from '@/lib/types';
 import { AccountDocsView } from './AccountDocsView';
 import { AIToolsView } from './AIToolsView';
+import { ChatWorkspace } from './ChatWorkspace';
 import { CommandPalette, type CommandPaletteAction } from './CommandPalette';
 import { DashboardView } from './DashboardView';
 import { ExtractionView } from './ExtractionView';
@@ -52,7 +54,7 @@ import { NasvenAuthProvider, useNasvenAuth } from './NasvenAuthProvider';
 import { OfflineIndicator } from './OfflineIndicator';
 import { StudioView } from './StudioView';
 
-type ViewId = 'dashboard' | 'extract' | 'studio' | 'ai' | 'jobs' | 'account';
+type ViewId = 'chat' | 'dashboard' | 'extract' | 'studio' | 'ai' | 'jobs' | 'account';
 const emptySubscribe = () => () => {};
 
 function toSafeBlobNamespace(sub: string): string {
@@ -78,7 +80,7 @@ function PururupaAppInner() {
     () => true,
     () => false
   );
-  const [view, setView] = useState<ViewId>('dashboard');
+  const [view, setView] = useState<ViewId>('chat');
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [jobs, setJobs] = useState<ProcessingJob[]>([]);
@@ -963,6 +965,7 @@ function PururupaAppInner() {
   }, [cancelPendingProjectSyncs, locale, notify, repo, signOutNasven]);
 
   const navItems: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
+    { id: 'chat', label: locale === 'hi' ? 'AI चैट' : 'AI Chat', icon: Sparkles },
     { id: 'dashboard', label: t(locale, 'navDashboard'), icon: Home },
     { id: 'extract', label: t(locale, 'navExtract'), icon: ScanText },
     { id: 'studio', label: t(locale, 'navStudio'), icon: Film },
@@ -972,6 +975,17 @@ function PururupaAppInner() {
   ];
 
   const commandActions: CommandPaletteAction[] = [
+    {
+      id: 'nav-chat',
+      group: 'navigate',
+      labelHi: 'AI चैट व स्किल्स स्टूडियो खोलें',
+      labelEn: 'Open AI Chat & Skills Studio',
+      hintHi: 'स्लैश कमांड (/) और ms मीटरिंग',
+      hintEn: 'Slash commands (/) & ms metering',
+      keywords: ['chat', 'ai', 'skills', 'script', 'tts', 'चैट', 'स्किल', 'स्क्रिप्ट'],
+      icon: Sparkles,
+      onSelect: () => setView('chat'),
+    },
     {
       id: 'nav-dashboard',
       group: 'navigate',
@@ -1124,23 +1138,24 @@ function PururupaAppInner() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f6f7f9] dark:bg-[#0f1218] text-slate-900 dark:text-slate-100 pb-16 md:pb-0 transition-colors">
+    <div className="min-h-screen flex flex-col text-slate-900 dark:text-slate-100 pb-16 md:pb-0 transition-colors">
       {/* Strict 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#131720]/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 border-b border-white/60 dark:border-slate-800/80 bg-white/75 dark:bg-[#0f1422]/80 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 sm:gap-6 px-3 sm:px-6">
           <button
             type="button"
-            onClick={() => setView('dashboard')}
-            className="inline-flex items-center gap-2 text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
+            onClick={() => setView('chat')}
+            className="inline-flex items-center gap-2 text-base font-bold tracking-tight whitespace-nowrap shrink-0"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon.svg" alt="" width={26} height={26} className="rounded-md shrink-0" />
-            {t(locale, 'brand')}
+            <span className="brand-gradient inline-flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold text-white shadow-sm">
+              पु
+            </span>
+            <span className="brand-gradient-text">{t(locale, 'brand')}</span>
           </button>
 
           <nav
             aria-label={locale === 'hi' ? 'मुख्य नेविगेशन' : 'Main navigation'}
-            className="hidden md:flex items-center gap-3.5 lg:gap-6 text-xs lg:text-sm font-medium text-slate-600 dark:text-slate-400"
+            className="hidden md:flex items-center gap-3.5 lg:gap-5 text-xs lg:text-sm font-medium text-slate-600 dark:text-slate-400"
           >
             {navItems.map((item) => {
               const active = view === item.id;
@@ -1152,7 +1167,7 @@ function PururupaAppInner() {
                   aria-current={active ? 'page' : undefined}
                   className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                     active
-                      ? 'border-[#1e3a5f] dark:border-sky-400 text-slate-900 dark:text-slate-50'
+                      ? 'border-indigo-600 dark:border-cyan-400 text-slate-900 dark:text-slate-50 font-semibold'
                       : 'border-transparent hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
@@ -1193,7 +1208,7 @@ function PururupaAppInner() {
               onClick={() => setPaletteOpen(true)}
               aria-label={t(locale, 'commandPaletteHint')}
               title={`${t(locale, 'commandPaletteHint')} (Ctrl/Cmd + K)`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white/75 dark:bg-slate-800/75 px-2 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <Search className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden xl:inline font-mono text-[10px] text-slate-500 dark:text-slate-400">
@@ -1203,7 +1218,7 @@ function PururupaAppInner() {
             <button
               type="button"
               onClick={() => openNewProjectDialog()}
-              className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-medium text-white dark:text-slate-950 hover:bg-[#162c49] dark:hover:bg-sky-400 transition-colors whitespace-nowrap shrink-0"
+              className="brand-gradient inline-flex items-center gap-1 sm:gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-semibold text-white shadow-sm shadow-indigo-500/20 hover:opacity-95 transition whitespace-nowrap shrink-0"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               {t(locale, 'newProject')}
@@ -1215,7 +1230,7 @@ function PururupaAppInner() {
               }}
               aria-label={locale === 'hi' ? 'साइन आउट' : 'Sign out'}
               title={nasvenUser.name}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-2 sm:px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white/75 dark:bg-slate-800/75 px-2 sm:px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden xl:inline">
@@ -1240,6 +1255,16 @@ function PururupaAppInner() {
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             >
+              {view === 'chat' && (
+                <ChatWorkspace
+                  locale={locale}
+                  userName={preferences.displayName || nasvenUser.name}
+                  hasActiveProject={Boolean(activeProject)}
+                  onNavigate={(next) => setView(next)}
+                  onNotify={notify}
+                />
+              )}
+
               {view === 'dashboard' && (
                 <DashboardView
                   projects={projects}
@@ -1464,8 +1489,9 @@ function PururupaAppInner() {
         )}
       </main>
 
-      {/* Quiet Footer with Language & Theme switches */}
-      <footer className="hidden md:block border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131720] mt-12">
+      {/* Quiet Footer with Language & Theme switches (hidden on full-viewport chat view) */}
+      {view !== 'chat' && (
+      <footer className="hidden md:block border-t border-white/60 dark:border-slate-800/80 bg-white/70 dark:bg-[#0f1422]/75 backdrop-blur-xl mt-12">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 py-3.5 text-xs text-slate-600 dark:text-slate-400">
           <span>{t(locale, 'footerLeft')}</span>
           <div className="flex items-center gap-4">
@@ -1514,13 +1540,14 @@ function PururupaAppInner() {
           </div>
         </div>
       </footer>
+      )}
 
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label={locale === 'hi' ? 'मोबाइल नेविगेशन' : 'Mobile navigation'}
-        className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131720]"
+        className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-white/60 dark:border-slate-800/80 bg-white/85 dark:bg-[#0f1422]/90 backdrop-blur-xl"
       >
-        <div className="grid grid-cols-6 min-h-14 py-1">
+        <div className="grid grid-cols-7 min-h-14 py-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
@@ -1531,7 +1558,7 @@ function PururupaAppInner() {
                 onClick={() => setView(item.id)}
                 aria-current={active ? 'page' : undefined}
                 className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-tight font-medium ${
-                  active ? 'text-[#1e3a5f] dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
+                  active ? 'text-indigo-600 dark:text-cyan-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />

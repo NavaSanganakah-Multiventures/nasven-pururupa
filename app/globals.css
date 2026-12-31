@@ -10,15 +10,23 @@
 @layer base {
   html,
   body {
-    background-color: #f6f7f9;
-    color: #111827;
+    background-color: #f8f7ff;
+    background-image:
+      radial-gradient(at 10% 8%, rgba(99, 102, 241, 0.12) 0px, transparent 42%),
+      radial-gradient(at 92% 12%, rgba(6, 182, 212, 0.11) 0px, transparent 40%),
+      radial-gradient(at 50% 95%, rgba(168, 85, 247, 0.08) 0px, transparent 45%);
+    color: #0f172a;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   html.dark,
   html.dark body {
-    background-color: #0f1218;
+    background-color: #0b0e17;
+    background-image:
+      radial-gradient(at 12% 10%, rgba(99, 102, 241, 0.18) 0px, transparent 44%),
+      radial-gradient(at 88% 12%, rgba(6, 182, 212, 0.14) 0px, transparent 42%),
+      radial-gradient(at 55% 96%, rgba(124, 58, 237, 0.12) 0px, transparent 46%);
     color: #f1f5f9;
   }
 
@@ -38,6 +46,22 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Vibrant studio gradient helpers (WCAG >= 4.5:1 contrast across stops) */
+.brand-gradient {
+  background-image: linear-gradient(135deg, #4338ca 0%, #6d28d9 52%, #0e7490 100%);
+}
+
+.brand-gradient-text {
+  background-image: linear-gradient(135deg, #4338ca 0%, #6d28d9 52%, #0e7490 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html.dark .brand-gradient-text {
+  background-image: linear-gradient(135deg, #a5b4fc 0%, #d8b4fe 52%, #67e8f9 100%);
+}
+
 /* Custom slim studio range slider */
 input[type="range"].studio-slider {
   -webkit-appearance: none;
@@ -48,7 +72,7 @@ input[type="range"].studio-slider {
 }
 
 input[type="range"].studio-slider:focus-visible {
-  outline: 2px solid #1e3a5f;
+  outline: 2px solid #6366f1;
   outline-offset: 3px;
 }
 
@@ -57,7 +81,7 @@ html.dark input[type="range"].studio-slider {
 }
 
 html.dark input[type="range"].studio-slider:focus-visible {
-  outline-color: #38bdf8;
+  outline-color: #22d3ee;
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb {
@@ -66,30 +90,30 @@ input[type="range"].studio-slider::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: #1e3a5f;
+  background: #4f46e5;
   border: 2px solid #ffffff;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
   cursor: pointer;
 }
 
 html.dark input[type="range"].studio-slider::-webkit-slider-thumb {
-  background: #60a5fa;
-  border-color: #0f1218;
+  background: #22d3ee;
+  border-color: #0b0e17;
 }
 
 input[type="range"].studio-slider::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: #1e3a5f;
+  background: #4f46e5;
   border: 2px solid #ffffff;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
   cursor: pointer;
 }
 
 html.dark input[type="range"].studio-slider::-moz-range-thumb {
-  background: #60a5fa;
-  border-color: #0f1218;
+  background: #22d3ee;
+  border-color: #0b0e17;
 }
 
 dialog:modal {
@@ -99,5 +123,6 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(15, 23, 42, 0.55);
+  background-color: rgba(11, 14, 23, 0.62);
+  backdrop-filter: blur(4px);
 }
