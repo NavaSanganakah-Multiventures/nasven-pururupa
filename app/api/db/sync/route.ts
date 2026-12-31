@@ -529,7 +529,11 @@ export async function POST(request: NextRequest) {
           });
         }
       }
-      return { conflict: false as const, skippedImmutableJobs: skipped };
+      return {
+        conflict: false as const,
+        skippedImmutableJobs: skipped,
+        unchangedProjects: projectDecisions.filter((decision) => decision === 'unchanged').length,
+      };
     });
 
     if (outcome.conflict) {
@@ -541,7 +545,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      syncedProjects: projectEntries.length,
+      syncedProjects: projectEntries.length - outcome.unchangedProjects,
+      unchangedProjects: outcome.unchangedProjects,
       syncedJobs: jobEntries.length - outcome.skippedImmutableJobs,
       skippedImmutableJobs: outcome.skippedImmutableJobs,
       syncedAt: new Date().toISOString(),
