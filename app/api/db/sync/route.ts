@@ -11,6 +11,7 @@ import {
 } from '@/lib/firebase-validation';
 import { SESSION_COOKIE_NAME, getSessionAsync, isAllowedRequestOrigin } from '@/lib/oauth';
 import { redactSecrets } from '@/lib/redact';
+import { decideWorkspaceProjectWrite } from '@/lib/workspace-project-revision';
 import type { ConsentEvent, ProcessingJob, Project, UserPreferences } from '@/lib/types';
 
 function toIso(val: unknown): string {
@@ -449,12 +450,24 @@ export async function POST(request: NextRequest) {
       payload,
     }));
 
-    const skippedImmutableJobs = await admin.db.runTransaction(async (tx) => {
+    const outcome = await admin.db.runTransaction(async (tx) => {
       const [profileSnap, projectSnaps, jobSnaps] = await Promise.all([
         tx.get(userRef),
         Promise.all(projectEntries.map((entry) => tx.get(entry.ref))),
         Promise.all(jobEntries.map((entry) => tx.get(entry.ref))),
       ]);
+
+      // Preflight all projects before any writes: one conflict aborts the entire push.
+      const projectDecisions = projectEntries.map((entry, i) => {
+        const snap = projectSnaps[i];
+        return decideWorkspaceProjectWrite(
+          snap.exists ? snap.data() ?? {} : undefined,
+          entry.payload
+        );
+      });
+      if (projectDecisions.includes('conflict')) {
+        return { conflict: true as const };
+      }
 
       if (!profileSnap.exists) {
         tx.set(userRef, {
@@ -475,8 +488,9 @@ export async function POST(request: NextRequest) {
 
       for (let i = 0; i < projectEntries.length; i += 1) {
         const entry = projectEntries[i];
-        const snap = projectSnaps[i];
-        if (!snap.exists) {
+        const decision = projectDecisions[i];
+        if (decision === 'unchanged') continue;
+        if (decision === 'create') {
           tx.set(entry.ref, {
             ...entry.payload,
             createdAt: FieldValue.serverTimestamp(),
@@ -515,14 +529,21 @@ export async function POST(request: NextRequest) {
           });
         }
       }
-      return skipped;
+      return { conflict: false as const, skippedImmutableJobs: skipped };
     });
+
+    if (outcome.conflict) {
+      return NextResponse.json({
+        code: 'REVISION_CONFLICT',
+        error: 'एक या अधिक प्रोजेक्ट दूसरे टैब या डिवाइस से अपडेट हो चुके हैं। कार्यक्षेत्र सिंक नहीं हुआ; अपने बदलाव सुरक्षित रखें और क्लाउड प्रोजेक्ट की समीक्षा करें।',
+      }, { status: 409 });
+    }
 
     return NextResponse.json({
       ok: true,
       syncedProjects: projectEntries.length,
-      syncedJobs: jobEntries.length - skippedImmutableJobs,
-      skippedImmutableJobs,
+      syncedJobs: jobEntries.length - outcome.skippedImmutableJobs,
+      skippedImmutableJobs: outcome.skippedImmutableJobs,
       syncedAt: new Date().toISOString(),
     });
   } catch (err) {
