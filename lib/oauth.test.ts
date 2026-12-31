@@ -342,6 +342,7 @@ test('logout: revocation failure does not look like a successful idempotent logo
   console.error = () => {};
   try {
     mock.setThrowOnTransaction(new Error('synthetic transient storage failure'));
+    assert.equal(await deleteSessionAsync(sid, store), null, 'legacy deletion keeps its null contract');
     assert.deepEqual(await revokeLocalSession(sid, store), { ok: false });
     assert.equal((await getSessionAsync(sid, store))?.user.sub, 'usr_logout');
   } finally {
@@ -355,4 +356,15 @@ test('logout: revocation failure does not look like a successful idempotent logo
   assert.equal(await getSessionAsync(sid, store), null);
   assert.deepEqual(await revokeLocalSession(sid, store), { ok: true, removed: null });
   assert.deepEqual(await revokeLocalSession(undefined, store), { ok: true, removed: null });
+});
+
+test('logout: unexpected store errors propagate rather than report a known transaction failure', async () => {
+  const store = createFirestoreOAuthStore(createMockFirestore().db);
+  await assert.rejects(
+    revokeLocalSession(makeHexToken('unexpected-logout'), {
+      ...store,
+      async revokeSession() { throw new Error('synthetic unexpected error'); },
+    }),
+    /synthetic unexpected error/
+  );
 });
