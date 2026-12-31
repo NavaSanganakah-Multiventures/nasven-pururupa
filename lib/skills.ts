@@ -148,7 +148,7 @@ export const BUILTIN_SKILLS: readonly PururupaSkill[] = [
     accentGradient: 'from-pink-500 to-rose-500',
     accentSoftBg: 'bg-pink-500/10 text-pink-700 dark:text-pink-300 border-pink-500/20',
     endpoint: '/api/ai/tts',
-    modelId: 'assist-fast-v1',
+    modelId: 'audio-tts-v1',
     requiresFile: false,
     requiresConsent: true,
     enabled: true,
