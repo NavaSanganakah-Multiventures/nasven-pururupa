@@ -7,6 +7,8 @@ import {
   MAX_TRANSCRIBE_BYTES,
   MAX_TRANSCRIBE_CONTENT_LENGTH,
   isContentLengthOverLimit,
+  readBoundedFormData,
+  RequestBodyTooLargeError,
 } from '@/lib/upload-limits';
 const ALLOWED_AUDIO_MIMES = new Set([
   'audio/mpeg',
@@ -41,7 +43,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const formData = await req.formData();
+    const formData = await readBoundedFormData(req, MAX_TRANSCRIBE_CONTENT_LENGTH);
     const file = formData.get('audio');
     const rightsConfirmed = formData.get('rightsConfirmed') === 'true';
 
@@ -117,6 +119,15 @@ export async function POST(req: NextRequest) {
       model: 'gemini-3.5-transcribe',
     });
   } catch (err) {
+    if (err instanceof RequestBodyTooLargeError) {
+      return NextResponse.json(
+        {
+          code: 'PAYLOAD_TOO_LARGE',
+          error: 'ऑडियो फ़ाइल का आकार 10 MB के भीतर होना चाहिए।',
+        },
+        { status: 413 }
+      );
+    }
     const raw = err instanceof Error ? err.message : 'ट्रांसक्रिप्शन सेवा अभी उपलब्ध नहीं है।';
     const message = redactSecrets(raw);
     const isKeyMissing = raw.includes('GEMINI_API_KEY');
