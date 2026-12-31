@@ -119,6 +119,11 @@ test('auth-guard async: uses injected OAuthStore and rejects expired sessions', 
       backing.delete(sessionId);
       return entry;
     },
+    async revokeSession(sessionId) {
+      const entry = backing.get(sessionId) ?? null;
+      backing.delete(sessionId);
+      return { ok: true, removed: entry && entry.expiresAt > Date.now() ? entry : null };
+    },
   };
 
   const validSid = 'mock-store-valid-sid';
