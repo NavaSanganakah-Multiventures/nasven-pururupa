@@ -533,6 +533,14 @@ export async function POST(request: NextRequest) {
         conflict: false as const,
         skippedImmutableJobs: skipped,
         unchangedProjects: projectDecisions.filter((decision) => decision === 'unchanged').length,
+        unchangedProjectRevisions: projectEntries.flatMap((entry, i) => {
+          const revision = projectSnaps[i].data()?.revision;
+          return projectDecisions[i] === 'unchanged' &&
+            typeof revision === 'number' && Number.isSafeInteger(revision) &&
+            revision > entry.payload.revision
+            ? [{ id: entry.ref.id, revision }]
+            : [];
+        }),
       };
     });
 
@@ -547,6 +555,7 @@ export async function POST(request: NextRequest) {
       ok: true,
       syncedProjects: projectEntries.length - outcome.unchangedProjects,
       unchangedProjects: outcome.unchangedProjects,
+      unchangedProjectRevisions: outcome.unchangedProjectRevisions,
       syncedJobs: jobEntries.length - outcome.skippedImmutableJobs,
       skippedImmutableJobs: outcome.skippedImmutableJobs,
       syncedAt: new Date().toISOString(),
