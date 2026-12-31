@@ -9,6 +9,7 @@ import {
   isContentLengthOverLimit,
   readBoundedFormData,
   RequestBodyTooLargeError,
+  InvalidMultipartRequestError,
 } from '@/lib/upload-limits';
 const ALLOWED_AUDIO_MIMES = new Set([
   'audio/mpeg',
@@ -126,6 +127,12 @@ export async function POST(req: NextRequest) {
           error: 'ऑडियो फ़ाइल का आकार 10 MB के भीतर होना चाहिए।',
         },
         { status: 413 }
+      );
+    }
+    if (err instanceof InvalidMultipartRequestError) {
+      return NextResponse.json(
+        { code: 'INVALID_MULTIPART', error: 'कृपया एक मान्य ऑडियो फ़ाइल अपलोड करें।' },
+        { status: 400 }
       );
     }
     const raw = err instanceof Error ? err.message : 'ट्रांसक्रिप्शन सेवा अभी उपलब्ध नहीं है।';
