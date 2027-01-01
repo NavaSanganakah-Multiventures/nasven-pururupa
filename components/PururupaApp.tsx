@@ -26,6 +26,7 @@ import {
   updateMarketingConsent,
 } from '@/lib/consent';
 import { t } from '@/lib/i18n';
+import { reconcileUnchangedProjectRevisions } from '@/lib/workspace-project-reconcile';
 import {
   createJob,
   findExistingIdempotentJob,
@@ -484,6 +485,7 @@ function PururupaAppInner() {
   }, [nasvenSub]);
 
   const handlePushToCloud = useCallback(async () => {
+    const submittedProjects = projects.slice(0, 30);
     setDbSyncing(true);
     try {
       const res = await fetch('/api/db/sync', {
@@ -500,20 +502,40 @@ function PururupaAppInner() {
             consentVersion: preferences.consentVersion,
             aiRightsConfirmed: preferences.aiRightsConfirmed,
           },
-          projects: projects.slice(0, 30),
+          projects: submittedProjects,
           jobs: jobs.slice(0, 30),
         }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; syncedAt?: string };
+      const data = (await res.json().catch(() => ({}))) as { code?: string; error?: string; syncedAt?: string; unchangedProjectRevisions?: unknown };
       if (!res.ok) {
         const msg =
-          data.error ||
-          (locale === 'hi'
-            ? 'Firestore में डेटा सहेजा नहीं जा सका।'
-            : 'Could not save data to Firestore.');
+          data.code === 'REVISION_CONFLICT'
+            ? locale === 'hi'
+              ? 'एक या अधिक प्रोजेक्ट दूसरे टैब या डिवाइस से अपडेट हो चुके हैं। अपना काम सुरक्षित रखें और क्लाउड प्रोजेक्ट की समीक्षा करें।'
+              : 'One or more projects changed in another tab or device. Keep your local edits safe and review the cloud projects before syncing.'
+            : data.error ||
+              (locale === 'hi'
+                ? 'Firestore में डेटा सहेजा नहीं जा सका।'
+                : 'Could not save data to Firestore.');
         setDbError(msg);
         notify(msg, 'error');
         return;
+      }
+      const previous = projectsRef.current;
+      const reconciled = reconcileUnchangedProjectRevisions(
+        previous, submittedProjects, data.unchangedProjectRevisions
+      );
+      if (reconciled !== previous) {
+        reconciled.forEach((project, i) => {
+          if (project === previous[i]) return;
+          // The server has already acknowledged this exact content. Do not
+          // send a pending autosave with its superseded revision.
+          const timer = projectSyncTimersRef.current.get(project.id);
+          if (timer !== undefined) window.clearTimeout(timer);
+          projectSyncTimersRef.current.delete(project.id);
+        });
+        projectsRef.current = reconciled;
+        setProjects(reconciled);
       }
       setDbError(null);
       setLastDbSyncAt(data.syncedAt || new Date().toISOString());
