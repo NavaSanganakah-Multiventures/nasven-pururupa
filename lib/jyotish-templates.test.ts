@@ -22,7 +22,9 @@ test('jyotish templates: every template has source requirement, claim boundary a
   for (const template of JYOTISH_TEMPLATES) {
     assert.ok(template.titleHi.length > 0, template.id);
     assert.ok(template.sourceRequirementHi.length >= 12, template.id);
+    assert.ok(template.sourceRequirementEn.length >= 20, template.id);
     assert.ok(template.claimBoundaryHi.length >= 40, template.id);
+    assert.ok(template.claimBoundaryEn.length >= 40, template.id);
     assert.ok(template.sectionsHi.length >= 4, template.id);
     assert.ok(template.durationSec.min >= 15 && template.durationSec.max >= template.durationSec.min, template.id);
     assert.ok(template.defaultHashtags.length >= 2, template.id);
@@ -68,5 +70,6 @@ test('jyotish instruction: english mode keeps structure but answers in english w
     language: 'en',
   });
   assert.ok(instruction.includes('This content is educational information, not a personal prediction.'));
-  assert.ok(instruction.includes(template.claimBoundaryHi));
+  assert.ok(instruction.includes(template.claimBoundaryEn));
+  assert.ok(!instruction.includes(template.claimBoundaryHi));
 });

@@ -151,6 +151,7 @@ export async function POST(req: NextRequest) {
             approvalStatus: jyotishTemplate.approvalStatus,
             sourceCitation: parsed.data.sourceCitation?.trim(),
             claimBoundaryHi: jyotishTemplate.claimBoundaryHi,
+            claimBoundaryEn: jyotishTemplate.claimBoundaryEn,
           }
         : {}),
     });

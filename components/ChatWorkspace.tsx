@@ -369,8 +369,13 @@ export function ChatWorkspace({
   const audioUrlsRef = useRef<string[]>([]);
 
   const activeSkill = useMemo(() => getSkillById(activeSkillId), [activeSkillId]);
-  const activeJyotishTemplate = activeSkill.jyotishTemplateId
-    ? getJyotishTemplate(activeSkill.jyotishTemplateId)
+  // Composer में दिखाई देने वाला ज्योतिष template slash-command target से भी
+  // आ सकता है — ताकि submit gating (canSubmit/handleSubmit) और दृश्यमान
+  // स्रोत-इनपुट हमेशा एक ही skill को देखें।
+  const slashTargetSkill = parseLeadingSlashCommand(input).matchedSkill;
+  const composerTemplateSkill = slashTargetSkill ?? activeSkill;
+  const activeJyotishTemplate = composerTemplateSkill.jyotishTemplateId
+    ? getJyotishTemplate(composerTemplateSkill.jyotishTemplateId)
     : null;
 
   const slashMatches = useMemo(() => {
@@ -718,11 +723,17 @@ export function ChatWorkspace({
             },
           ]);
         } else {
-          const rec = data as { text?: string; model?: string; claimBoundaryHi?: string };
+          const rec = data as {
+            text?: string;
+            model?: string;
+            claimBoundaryHi?: string;
+            claimBoundaryEn?: string;
+          };
           const baseText = rec.text || (isHi ? 'कोई उत्तर प्राप्त नहीं हुआ।' : 'No response text.');
+          const boundary = isHi ? rec.claimBoundaryHi : (rec.claimBoundaryEn ?? rec.claimBoundaryHi);
           const text =
-            skill.jyotishTemplateId && rec.claimBoundaryHi
-              ? `${baseText}\n\n[${isHi ? 'दावा-सीमा (ड्राफ़्ट — संस्थापक अनुमोदन आवश्यक)' : 'Claim boundary (draft — founder approval required)'}] ${rec.claimBoundaryHi}`
+            skill.jyotishTemplateId && boundary
+              ? `${baseText}\n\n[${isHi ? 'दावा-सीमा (ड्राफ़्ट — संस्थापक अनुमोदन आवश्यक)' : 'Claim boundary (draft — founder approval required)'}] ${boundary}`
               : baseText;
           setMessages((prev) => [
             ...prev,
@@ -1365,7 +1376,7 @@ export function ChatWorkspace({
                   <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                     {isHi
                       ? `${activeJyotishTemplate.sourceRequirementHi} दावा-सीमा: ${activeJyotishTemplate.claimBoundaryHi}`
-                      : `Claim boundary: ${activeJyotishTemplate.claimBoundaryHi}`}
+                      : `${activeJyotishTemplate.sourceRequirementEn} Claim boundary: ${activeJyotishTemplate.claimBoundaryEn}`}
                   </p>
                 </div>
               )}
