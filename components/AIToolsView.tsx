@@ -456,7 +456,7 @@ export function AIToolsView({
                 {assistOutput}
               </div>
               {assistClaimBoundary && (
-                <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                <div role="status" className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
                   <strong>अनुमोदन-स्थिति: ड्राफ़्ट। दावा-सीमा:</strong> {assistClaimBoundary} संस्थापक
                   अनुमोदन के बिना इस ड्राफ़्ट को प्रकाशित न करें।
                 </div>
