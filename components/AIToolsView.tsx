@@ -8,6 +8,12 @@ import {
   MessageSquareText,
   Upload,
 } from 'lucide-react';
+import {
+  JYOTISH_TEMPLATES,
+  getJyotishTemplate,
+  hasValidJyotishSource,
+  type JyotishTemplateId,
+} from '@/lib/jyotish-templates';
 import { buildCuesFromTranscript } from '@/lib/subtitles';
 import type { MediaAsset, SubtitleCue } from '@/lib/types';
 
@@ -46,6 +52,13 @@ export function AIToolsView({
   const [assistError, setAssistError] = useState('');
   const [assistLoading, setAssistLoading] = useState(false);
 
+  // Jyotish script mode (paid-only studio का मुख्य प्रवाह)
+  const [assistMode, setAssistMode] = useState<'general' | 'jyotish'>('general');
+  const [jyotishTemplateId, setJyotishTemplateId] = useState<JyotishTemplateId>('grah-bhava-shiksha');
+  const [jyotishSource, setJyotishSource] = useState('');
+  const [assistClaimBoundary, setAssistClaimBoundary] = useState('');
+  const selectedJyotishTemplate = getJyotishTemplate(jyotishTemplateId);
+
   // TTS state
   const [ttsText, setTtsText] = useState('');
   const [ttsVoice, setTtsVoice] = useState<'Kore' | 'Puck' | 'Charon' | 'Fenrir' | 'Zephyr'>('Kore');
@@ -64,8 +77,17 @@ export function AIToolsView({
     e.preventDefault();
     setAssistError('');
     setAssistOutput('');
+    setAssistClaimBoundary('');
     if (assistPrompt.trim().length < 5) {
       setAssistError('कृपया कम से कम 5 अक्षरों का स्पष्ट विवरण लिखें।');
+      return;
+    }
+    if (assistMode === 'jyotish' && !hasValidJyotishSource(jyotishSource)) {
+      setAssistError(
+        `ज्योतिष स्क्रिप्ट के लिए शास्त्रीय स्रोत आवश्यक है। ${
+          selectedJyotishTemplate?.sourceRequirementHi ?? 'ग्रंथ/अध्याय/श्लोक या पंचांग स्रोत लिखें।'
+        }`
+      );
       return;
     }
 
@@ -74,27 +96,47 @@ export function AIToolsView({
       const result = await onRunTrackedJob({
         projectId,
         kind: 'ai_assist',
-        label: 'AI संपादन सहायता',
+        label: assistMode === 'jyotish' ? 'ज्योतिष स्क्रिप्ट सहायता' : 'AI संपादन सहायता',
         provider: 'gemini-helium',
-        signature: `${assistTask}:${assistPrompt.slice(0, 40)}`,
+        signature:
+          assistMode === 'jyotish'
+            ? `jyotish:${jyotishTemplateId}:${assistPrompt.slice(0, 40)}`
+            : `${assistTask}:${assistPrompt.slice(0, 40)}`,
         executor: async () => {
           const res = await fetch('/api/ai/assist', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              task: assistTask,
-              prompt: assistPrompt.trim(),
-              language: 'hi',
-            }),
+            body: JSON.stringify(
+              assistMode === 'jyotish'
+                ? {
+                    task: 'script',
+                    prompt: assistPrompt.trim(),
+                    language: 'hi',
+                    jyotishTemplateId,
+                    sourceCitation: jyotishSource.trim(),
+                  }
+                : {
+                    task: assistTask,
+                    prompt: assistPrompt.trim(),
+                    language: 'hi',
+                  }
+            ),
           });
-          const data = (await res.json()) as { text?: string; error?: string };
+          const data = (await res.json()) as {
+            text?: string;
+            error?: string;
+            claimBoundaryHi?: string;
+          };
           if (!res.ok || !data.text) {
             throw new Error(data.error || 'AI सहायता अनुरोध विफल रहा।');
           }
-          return data.text;
+          return { text: data.text, claimBoundaryHi: data.claimBoundaryHi ?? '' };
         },
       });
-      if (result) setAssistOutput(result);
+      if (result) {
+        setAssistOutput(result.text);
+        if (result.claimBoundaryHi) setAssistClaimBoundary(result.claimBoundaryHi);
+      }
     } catch (err) {
       setAssistError(err instanceof Error ? err.message : 'त्रुटि हुई।');
     } finally {
@@ -296,22 +338,77 @@ export function AIToolsView({
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="assist-task" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                कार्य का प्रकार
+              <label htmlFor="assist-mode" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                सहायता प्रकार
               </label>
               <select
-                id="assist-task"
-                value={assistTask}
-                onChange={(e) => setAssistTask(e.target.value as typeof assistTask)}
+                id="assist-mode"
+                value={assistMode}
+                onChange={(e) => setAssistMode(e.target.value as typeof assistMode)}
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
               >
-                <option value="script">लघु वीडियो स्क्रिप्ट बनाएँ</option>
-                <option value="titles">शीर्षक और विवरण सुझाएँ</option>
-                <option value="subtitle_polish">सबटाइटल भाषा सुधारें</option>
-                <option value="edit_plan">संपादन योजना तैयार करें</option>
+                <option value="general">सामान्य संपादन सहायता</option>
+                <option value="jyotish">ज्योतिष स्क्रिप्ट (टेम्पलेट)</option>
               </select>
             </div>
+            {assistMode === 'general' ? (
+              <div>
+                <label htmlFor="assist-task" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  कार्य का प्रकार
+                </label>
+                <select
+                  id="assist-task"
+                  value={assistTask}
+                  onChange={(e) => setAssistTask(e.target.value as typeof assistTask)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
+                >
+                  <option value="script">लघु वीडियो स्क्रिप्ट बनाएँ</option>
+                  <option value="titles">शीर्षक और विवरण सुझाएँ</option>
+                  <option value="subtitle_polish">सबटाइटल भाषा सुधारें</option>
+                  <option value="edit_plan">संपादन योजना तैयार करें</option>
+                </select>
+              </div>
+            ) : (
+              <div>
+                <label htmlFor="jyotish-template" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  ज्योतिष टेम्पलेट
+                </label>
+                <select
+                  id="jyotish-template"
+                  value={jyotishTemplateId}
+                  onChange={(e) => setJyotishTemplateId(e.target.value as JyotishTemplateId)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
+                >
+                  {JYOTISH_TEMPLATES.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.titleHi} — {template.durationSec.min}–{template.durationSec.max} सेकंड
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
+
+          {assistMode === 'jyotish' && (
+            <div>
+              <label htmlFor="jyotish-source" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                शास्त्रीय स्रोत (अनिवार्य)
+              </label>
+              <input
+                id="jyotish-source"
+                type="text"
+                value={jyotishSource}
+                onChange={(e) => setJyotishSource(e.target.value)}
+                placeholder="जैसे: बृहत् पाराशर होरा शास्त्र, अध्याय 6, श्लोक 12"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
+              />
+              {selectedJyotishTemplate && (
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  {selectedJyotishTemplate.purposeHi} {selectedJyotishTemplate.sourceRequirementHi}
+                </p>
+              )}
+            </div>
+          )}
 
           <div>
             <label htmlFor="assist-prompt" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
@@ -358,6 +455,12 @@ export function AIToolsView({
               <div className="whitespace-pre-wrap rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
                 {assistOutput}
               </div>
+              {assistClaimBoundary && (
+                <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                  <strong>अनुमोदन-स्थिति: ड्राफ़्ट। दावा-सीमा:</strong> {assistClaimBoundary} संस्थापक
+                  अनुमोदन के बिना इस ड्राफ़्ट को प्रकाशित न करें।
+                </div>
+              )}
             </div>
           )}
         </form>

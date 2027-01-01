@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
 import { isAllowedRequestOrigin } from '@/lib/oauth';
 import { fetchLiveUsdToInrSnapshot } from '@/lib/fx-rate';
+import { requirePaidAccessForSession } from '@/lib/paid-access';
 import { redactSecrets } from '@/lib/redact';
 import { recordShadowUsageSession } from '@/lib/usage-recorder';
 
@@ -104,6 +105,9 @@ export async function POST(req: NextRequest) {
 
   const auth = await requireAuthenticatedSessionAsync(req);
   if (!auth.ok) return auth.response;
+
+  const paid = await requirePaidAccessForSession(auth.session);
+  if (!paid.ok) return paid.response;
 
   const workerBaseUrl = getValidatedWorkerBaseUrl();
   if (!workerBaseUrl) {
