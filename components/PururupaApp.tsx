@@ -945,8 +945,9 @@ function PururupaAppInner() {
     setWorkspaceReady(false);
     mediaHydratedRef.current = false;
     setPaletteOpen(false);
+    let serverSignedOut = false;
     try {
-      await signOutNasven();
+      serverSignedOut = await signOutNasven();
     } finally {
       createdUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
       createdUrlsRef.current = [];
@@ -960,7 +961,16 @@ function PururupaAppInner() {
       setDbError(null);
       setLastDbSyncAt(null);
       setPreferences(createDefaultPreferences());
-      notify(locale === 'hi' ? 'साइन आउट हो गए।' : 'Signed out.');
+      if (serverSignedOut) {
+        notify(locale === 'hi' ? 'साइन आउट हो गए।' : 'Signed out.');
+      } else {
+        notify(
+          locale === 'hi'
+            ? 'सर्वर सत्र समाप्त नहीं हो सका। स्थानीय डेटा साफ़ कर दिया गया है; कृपया फिर प्रयास करें या ब्राउज़र बंद कर दें।'
+            : 'Server session could not be ended. Local data was cleared; please retry or close the browser.',
+          'error'
+        );
+      }
     }
   }, [cancelPendingProjectSyncs, locale, notify, repo, signOutNasven]);
 
