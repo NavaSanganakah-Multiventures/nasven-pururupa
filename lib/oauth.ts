@@ -49,12 +49,19 @@ export interface SessionEntry {
   expiresAt: number;
 }
 
+export type SessionRevocationResult =
+  | { ok: true; removed: SessionEntry | null }
+  | { ok: false };
+
 export interface OAuthStore {
   saveState(state: string, entry: PendingStateEntry): Promise<void>;
   consumeState(state: string): Promise<PendingStateEntry | null>;
   saveSession(sessionId: string, entry: SessionEntry): Promise<void>;
   getSession(sessionId: string): Promise<SessionEntry | null>;
+  /** Legacy lookup-style deletion; null can mean absent or storage failure. */
   deleteSession(sessionId: string): Promise<SessionEntry | null>;
+  /** Logout uses this explicit outcome so storage failure cannot look successful. */
+  revokeSession(sessionId: string): Promise<SessionRevocationResult>;
 }
 
 export interface OAuthDocSnapshot {
@@ -465,11 +472,15 @@ export const memoryOAuthStore: OAuthStore = {
     return entry;
   },
 
-  async deleteSession(sessionId) {
+  async revokeSession(sessionId) {
     const entry = sessions.get(sessionId) ?? null;
     sessions.delete(sessionId);
-    if (!entry || entry.expiresAt <= Date.now()) return null;
-    return entry;
+    return { ok: true, removed: entry && entry.expiresAt > Date.now() ? entry : null };
+  },
+
+  async deleteSession(sessionId) {
+    const result = await memoryOAuthStore.revokeSession(sessionId);
+    return result.ok ? result.removed : null;
   },
 };
 
@@ -481,7 +492,7 @@ export const memoryOAuthStore: OAuthStore = {
 export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
   db: OAuthFirestoreLike<TDocRef>
 ): OAuthStore {
-  return {
+  const store: OAuthStore = {
     async saveState(state, entry) {
       if (!isValidOpaqueOAuthToken(state)) {
         throw new Error('Invalid OAuth state token format');
@@ -569,11 +580,11 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
       }
     },
 
-    async deleteSession(sessionId) {
-      if (!isValidOpaqueOAuthToken(sessionId)) return null;
+    async revokeSession(sessionId) {
+      if (!isValidOpaqueOAuthToken(sessionId)) return { ok: true, removed: null };
       const docRef = db.collection(OAUTH_SESSIONS_COLLECTION).doc(await deriveOAuthDocId(sessionId));
       try {
-        return await db.runTransaction(async (tx) => {
+        const removed = await db.runTransaction(async (tx) => {
           const snap = await tx.get(docRef);
           if (!snap.exists) return null;
           tx.delete(docRef);
@@ -581,15 +592,22 @@ export function createFirestoreOAuthStore<TDocRef extends OAuthDocRef>(
           if (!entry || entry.expiresAt <= Date.now()) return null;
           return entry;
         });
+        return { ok: true, removed };
       } catch (err) {
         console.error(
           'OAuth session delete failed:',
           redactSecrets(err instanceof Error ? err.message : String(err))
         );
-        return null;
+        return { ok: false };
       }
     },
+
+    async deleteSession(sessionId) {
+      const result = await store.revokeSession(sessionId);
+      return result.ok ? result.removed : null;
+    },
   };
+  return store;
 }
 
 function resolveOAuthStore(override?: OAuthStore): OAuthStore {
@@ -656,6 +674,17 @@ export async function deleteSessionAsync(
 ): Promise<SessionEntry | null> {
   if (!sessionId) return null;
   return resolveOAuthStore(store).deleteSession(sessionId);
+}
+
+/** Keep a failed revocation distinct from successful/idempotent local sign-out. */
+export async function revokeLocalSession(
+  sessionId: string | undefined,
+  store?: OAuthStore
+): Promise<SessionRevocationResult> {
+  if (!sessionId) return { ok: true, removed: null };
+  // Only the store's transaction failure is classified as revocation failure.
+  // Unexpected configuration/programming errors propagate to the route.
+  return resolveOAuthStore(store).revokeSession(sessionId);
 }
 
 export function renderOAuthCallbackHtml(success: boolean, errorMessage?: string): string {

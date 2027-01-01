@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   SESSION_COOKIE_NAME,
-  deleteSessionAsync,
+  revokeLocalSession,
   getNasvenOidcConfig,
   isAllowedRequestOrigin,
 } from '@/lib/oauth';
+import { redactSecrets } from '@/lib/redact';
 
 export async function POST(request: NextRequest) {
   // Enforce exact Origin match on SameSite=None cookie mutations (CSRF defense)
@@ -13,7 +14,27 @@ export async function POST(request: NextRequest) {
   }
 
   const sid = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const removed = await deleteSessionAsync(sid);
+  let revoked: Awaited<ReturnType<typeof revokeLocalSession>>;
+  try {
+    revoked = await revokeLocalSession(sid);
+  } catch (err) {
+    console.error('Unexpected logout error:', redactSecrets(err instanceof Error ? err.message : String(err)));
+    return clearSessionCookie(
+      NextResponse.json(
+        { ok: false, code: 'LOGOUT_ERROR', error: 'सर्वर सत्र समाप्त नहीं हो सका।' },
+        { status: 500 }
+      )
+    );
+  }
+  if (!revoked.ok) {
+    return clearSessionCookie(
+      NextResponse.json(
+        { ok: false, code: 'SESSION_REVOCATION_FAILED', error: 'सर्वर सत्र समाप्त नहीं हो सका।' },
+        { status: 503 }
+      )
+    );
+  }
+  const removed = revoked.removed;
 
   // Best-effort upstream logout notification (never fails local sign-out)
   if (removed?.accessToken) {
@@ -32,7 +53,11 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const response = NextResponse.json({ ok: true });
+  return clearSessionCookie(NextResponse.json({ ok: true }));
+}
+
+function clearSessionCookie(response: NextResponse) {
+  // Clear the browser's own session even if server-side revocation failed.
   response.cookies.set(SESSION_COOKIE_NAME, '', {
     httpOnly: true,
     secure: true,

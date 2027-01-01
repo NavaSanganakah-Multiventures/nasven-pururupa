@@ -29,7 +29,9 @@ interface NasvenAuthContextValue {
   signingIn: boolean;
   authError: string | null;
   signInWithNasven: () => Promise<void>;
-  signOutNasven: () => Promise<void>;
+  // True only when the server confirmed session revocation; callers must
+  // not report a successful sign-out when this resolves false.
+  signOutNasven: () => Promise<boolean>;
   refreshStatus: () => Promise<void>;
   clearAuthError: () => void;
 }
@@ -182,7 +184,7 @@ export function NasvenAuthProvider({ children }: { children: ReactNode }) {
     }
   }, [refreshStatus, stopPolling]);
 
-  const signOutNasven = useCallback(async () => {
+  const signOutNasven = useCallback(async (): Promise<boolean> => {
     setAuthError(null);
     try {
       const resp = await fetch('/api/auth/logout', {
@@ -193,11 +195,14 @@ export function NasvenAuthProvider({ children }: { children: ReactNode }) {
         setAuthError(
           'सर्वर सत्र पूरी तरह समाप्त नहीं हो सका। कृपया साझा डिवाइस पर ब्राउज़र बंद कर दें।'
         );
+        return false;
       }
+      return true;
     } catch {
       setAuthError(
         'लॉगआउट अनुरोध सर्वर तक नहीं पहुँच सका। कृपया इंटरनेट जाँचें या ब्राउज़र बंद कर दें।'
       );
+      return false;
     } finally {
       setUser(null);
     }

@@ -19,6 +19,7 @@ import {
   hashOAuthNonceAsync,
   isValidOpaqueOAuthToken,
   renderOAuthCallbackHtml,
+  revokeLocalSession,
   saveSession,
   saveSessionAsync,
   type OAuthDocRef,
@@ -326,4 +327,44 @@ test('oauth async: Firestore errors fail closed and redact secrets in logs', asy
   } finally {
     console.error = originalError;
   }
+});
+
+test('logout: revocation failure does not look like a successful idempotent logout', async () => {
+  const mock = createMockFirestore();
+  const store = createFirestoreOAuthStore(mock.db);
+  const sid = makeHexToken('logout-revocation-regression');
+  await saveSessionAsync(sid, {
+    accessToken: 'synthetic-access-token',
+    user: { sub: 'usr_logout', name: 'Logout', email: '', emailVerified: true },
+  }, store);
+
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    mock.setThrowOnTransaction(new Error('synthetic transient storage failure'));
+    assert.equal(await deleteSessionAsync(sid, store), null, 'legacy deletion keeps its null contract');
+    assert.deepEqual(await revokeLocalSession(sid, store), { ok: false });
+    assert.equal((await getSessionAsync(sid, store))?.user.sub, 'usr_logout');
+  } finally {
+    console.error = originalError;
+    mock.setThrowOnTransaction(null);
+  }
+
+  const retry = await revokeLocalSession(sid, store);
+  assert.equal(retry.ok, true);
+  if (retry.ok) assert.equal(retry.removed?.user.sub, 'usr_logout');
+  assert.equal(await getSessionAsync(sid, store), null);
+  assert.deepEqual(await revokeLocalSession(sid, store), { ok: true, removed: null });
+  assert.deepEqual(await revokeLocalSession(undefined, store), { ok: true, removed: null });
+});
+
+test('logout: unexpected store errors propagate rather than report a known transaction failure', async () => {
+  const store = createFirestoreOAuthStore(createMockFirestore().db);
+  await assert.rejects(
+    revokeLocalSession(makeHexToken('unexpected-logout'), {
+      ...store,
+      async revokeSession() { throw new Error('synthetic unexpected error'); },
+    }),
+    /synthetic unexpected error/
+  );
 });
