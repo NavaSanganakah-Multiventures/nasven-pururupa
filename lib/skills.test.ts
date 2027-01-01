@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { JYOTISH_TEMPLATES } from './jyotish-templates';
 import {
   BUILTIN_SKILLS,
+  getJyotishSkillIdForTemplate,
   getSkillById,
+  isJyotishSkill,
   matchSkillsBySlashQuery,
   parseSceneCards,
 } from './skills';
@@ -23,6 +26,32 @@ test('skills: matches slash commands accurately', () => {
   assert.ok(scriptMatches.some((s) => s.id === 'script'));
   const extractMatches = matchSkillsBySlashQuery('/ext');
   assert.ok(extractMatches.some((s) => s.id === 'extract'));
+});
+
+test('skills: every jyotish template has an enabled jyotish-first skill', () => {
+  const jyotishSkills = BUILTIN_SKILLS.filter(isJyotishSkill);
+  assert.equal(jyotishSkills.length, JYOTISH_TEMPLATES.length);
+
+  // Jyotish skills सूची में सबसे पहले (studio ज्योतिष-प्रथम है)।
+  assert.deepEqual(
+    BUILTIN_SKILLS.slice(0, JYOTISH_TEMPLATES.length).map((s) => s.id),
+    jyotishSkills.map((s) => s.id)
+  );
+
+  for (const template of JYOTISH_TEMPLATES) {
+    const skill = getSkillById(getJyotishSkillIdForTemplate(template.id));
+    assert.equal(skill.jyotishTemplateId, template.id);
+    assert.equal(skill.category, 'jyotish');
+    assert.equal(skill.enabled, true);
+    assert.equal(skill.requiresShastriyaSource, true);
+    assert.equal(skill.endpoint, '/api/ai/assist');
+    assert.ok(skill.slash.startsWith('/jyotish'));
+    // slash query से वह skill मिलनी चाहिए
+    assert.ok(matchSkillsBySlashQuery(skill.slash).some((s) => s.id === skill.id), skill.slash);
+  }
+
+  assert.equal(new Set(BUILTIN_SKILLS.map((s) => s.slash)).size, BUILTIN_SKILLS.length);
+  assert.equal(new Set(BUILTIN_SKILLS.map((s) => s.id)).size, BUILTIN_SKILLS.length);
 });
 
 test('skills: parses Hindi and English scene cards from AI script text', () => {

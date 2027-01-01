@@ -26,6 +26,7 @@ import {
   updateMarketingConsent,
 } from '@/lib/consent';
 import { t } from '@/lib/i18n';
+import type { SkillId } from '@/lib/skills';
 import { reconcileUnchangedProjectRevisions } from '@/lib/workspace-project-reconcile';
 import {
   createJob,
@@ -82,6 +83,8 @@ function PururupaAppInner() {
     () => false
   );
   const [view, setView] = useState<ViewId>('chat');
+  // Dashboard ज्योतिष hub से चुनी गई skill — Chat studio उसी के साथ खुलता है।
+  const [chatSkillPreset, setChatSkillPreset] = useState<SkillId | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [jobs, setJobs] = useState<ProcessingJob[]>([]);
@@ -1292,6 +1295,7 @@ function PururupaAppInner() {
                   locale={locale}
                   userName={preferences.displayName || nasvenUser.name}
                   hasActiveProject={Boolean(activeProject)}
+                  initialSkillId={chatSkillPreset ?? undefined}
                   onNavigate={(next) => setView(next)}
                   onNotify={notify}
                 />
@@ -1321,6 +1325,10 @@ function PururupaAppInner() {
                   onGoToExtract={() => setView('extract')}
                   onGoToAI={() => setView('ai')}
                   onGoToDocs={() => setView('account')}
+                  onOpenJyotishSkill={(skillId) => {
+                    setChatSkillPreset(skillId);
+                    setView('chat');
+                  }}
                 />
               )}
 

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Image from 'next/image';
 import {
   ArrowRight,
+  BookOpen,
   Database,
   FileAudio,
   Film,
@@ -19,6 +20,8 @@ import {
 } from 'lucide-react';
 import { AI_CAPABILITIES } from '@/lib/ai-providers';
 import { t } from '@/lib/i18n';
+import { JYOTISH_TEMPLATES } from '@/lib/jyotish-templates';
+import { getJyotishSkillIdForTemplate, type SkillId } from '@/lib/skills';
 import type { AspectRatio, Locale, ProcessingJob, Project } from '@/lib/types';
 import { formatTimecode } from '@/lib/subtitles';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -46,6 +49,8 @@ interface DashboardViewProps {
   onGoToExtract: () => void;
   onGoToAI: () => void;
   onGoToDocs: () => void;
+  /** ज्योतिष hub कार्ड से Chat studio में संबंधित ज्योतिष skill खोलें। */
+  onOpenJyotishSkill?: (skillId: SkillId) => void;
 }
 
 const TEMPLATES: Array<{ ratio: AspectRatio; hi: string; en: string; descHi: string; descEn: string }> = [
@@ -96,6 +101,7 @@ export function DashboardView({
   onGoToExtract,
   onGoToAI,
   onGoToDocs,
+  onOpenJyotishSkill,
 }: DashboardViewProps) {
   const [query, setQuery] = useState('');
 
@@ -365,6 +371,55 @@ export function DashboardView({
               {t(locale, 'phase2ApprovalLabel')}
             </span>
           </button>
+        </div>
+      </section>
+
+      {/* वैदिक ज्योतिष Studio Hub — studio की मुख्य पहचान (paid-only) */}
+      <section className="space-y-4 rounded-2xl border border-amber-500/25 bg-gradient-to-br from-amber-50 via-white to-orange-50 dark:from-amber-950/30 dark:via-slate-900 dark:to-slate-900 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+              <BookOpen className="h-5 w-5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              {locale === 'hi' ? 'वैदिक ज्योतिष स्टूडियो' : 'Vedic Jyotish Studio'}
+            </h2>
+            <p className="max-w-2xl text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              {locale === 'hi'
+                ? 'ज्योतिष व वैदिक विज्ञान सामग्री के लिए टेम्पलेट चुनें — हर स्क्रिप्ट शास्त्रीय स्रोत के साथ बनेगी, दावा-सीमा सहित ड्राफ़्ट रहेगी, और संस्थापक अनुमोदन के बिना प्रकाशित नहीं होगी।'
+                : 'Pick a template for Jyotish and Vedic-science content — every script is built on a classical source, stays a draft within its claim boundary, and is never published without founder approval.'}
+            </p>
+          </div>
+          <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+            {locale === 'hi' ? 'केवल सशुल्क योजना' : 'Paid plan only'}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {JYOTISH_TEMPLATES.map((template) => (
+            <button
+              key={template.id}
+              type="button"
+              onClick={() =>
+                onOpenJyotishSkill
+                  ? onOpenJyotishSkill(getJyotishSkillIdForTemplate(template.id))
+                  : onGoToAI()
+              }
+              className="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/85 dark:bg-slate-900 p-4 text-left hover:border-amber-500 dark:hover:border-amber-400 transition-colors"
+            >
+              <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <BookOpen className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                {locale === 'hi' ? template.titleHi : template.titleEn}
+              </span>
+              <span className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                {template.purposeHi}
+              </span>
+              <span className="font-mono text-[11px] font-medium text-[#1e3a5f] dark:text-sky-400">
+                {template.durationSec.min}–{template.durationSec.max} {locale === 'hi' ? 'सेकंड · 9:16 reel प्रारूप' : 'seconds · 9:16 reel format'}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 dark:text-amber-400">
+                {locale === 'hi' ? 'स्क्रिप्ट बनाएँ' : 'Create script'}
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            </button>
+          ))}
         </div>
       </section>
 

@@ -49,6 +49,7 @@ import {
   type PururupaSkill,
   type SkillId,
 } from '@/lib/skills';
+import { getJyotishTemplate, hasValidJyotishSource } from '@/lib/jyotish-templates';
 import type { Locale } from '@/lib/types';
 
 type WorkspaceRoute = 'dashboard' | 'extract' | 'studio' | 'ai' | 'jobs' | 'account';
@@ -58,6 +59,7 @@ interface RetryPayload {
   prompt: string;
   file?: File | null;
   rightsConfirmed: boolean;
+  jyotishSource?: string;
 }
 
 interface ChatMessage {
@@ -82,6 +84,8 @@ interface ChatWorkspaceProps {
   locale: Locale;
   userName: string;
   hasActiveProject: boolean;
+  /** Dashboard ज्योतिष hub से आने पर preselected skill (आमतौर पर ज्योतिष skill)। */
+  initialSkillId?: SkillId;
   onNavigate: (view: WorkspaceRoute) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }
@@ -95,6 +99,12 @@ const FOCUS_RING =
 
 function SkillIcon({ id, className }: { id: SkillId; className?: string }) {
   switch (id) {
+    case 'jyotish_grah_bhava':
+    case 'jyotish_panchang':
+    case 'jyotish_tithi_tyohar':
+    case 'jyotish_shlok':
+    case 'jyotish_prashn_uttar':
+      return <BookOpen className={className} aria-hidden="true" />;
     case 'script':
       return <Clapperboard className={className} aria-hidden="true" />;
     case 'titles':
@@ -330,16 +340,19 @@ export function ChatWorkspace({
   locale,
   userName,
   hasActiveProject,
+  initialSkillId,
   onNavigate,
   onNotify,
 }: ChatWorkspaceProps) {
   const isHi = locale === 'hi';
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeSkillId, setActiveSkillId] = useState<SkillId>('script');
+  // Studio ज्योतिष-प्रथम है: preset न हो तो पहला ज्योतिष skill डिफ़ॉल्ट रहता है।
+  const [activeSkillId, setActiveSkillId] = useState<SkillId>(initialSkillId ?? 'jyotish_grah_bhava');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
+  const [jyotishSource, setJyotishSource] = useState('');
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
@@ -356,6 +369,9 @@ export function ChatWorkspace({
   const audioUrlsRef = useRef<string[]>([]);
 
   const activeSkill = useMemo(() => getSkillById(activeSkillId), [activeSkillId]);
+  const activeJyotishTemplate = activeSkill.jyotishTemplateId
+    ? getJyotishTemplate(activeSkill.jyotishTemplateId)
+    : null;
 
   const slashMatches = useMemo(() => {
     if (!input.startsWith('/') || /\s/.test(input)) return [];
@@ -583,6 +599,12 @@ export function ChatWorkspace({
               task: mapSkillToAssistTask(skill.id),
               prompt: trimmedPrompt,
               language: isHi ? 'hi' : 'en',
+              ...(skill.jyotishTemplateId
+                ? {
+                    jyotishTemplateId: skill.jyotishTemplateId,
+                    sourceCitation: (payload.jyotishSource ?? '').trim(),
+                  }
+                : {}),
             }),
           });
         }
@@ -696,14 +718,19 @@ export function ChatWorkspace({
             },
           ]);
         } else {
-          const rec = data as { text?: string; model?: string };
+          const rec = data as { text?: string; model?: string; claimBoundaryHi?: string };
+          const baseText = rec.text || (isHi ? 'कोई उत्तर प्राप्त नहीं हुआ।' : 'No response text.');
+          const text =
+            skill.jyotishTemplateId && rec.claimBoundaryHi
+              ? `${baseText}\n\n[${isHi ? 'दावा-सीमा (ड्राफ़्ट — संस्थापक अनुमोदन आवश्यक)' : 'Claim boundary (draft — founder approval required)'}] ${rec.claimBoundaryHi}`
+              : baseText;
           setMessages((prev) => [
             ...prev,
             {
               id: `a_${Date.now()}`,
               role: 'assistant',
               skillId: skill.id,
-              text: rec.text || (isHi ? 'कोई उत्तर प्राप्त नहीं हुआ।' : 'No response text.'),
+              text,
               modelId: rec.model || skill.modelId,
               activeMs,
               billableMs,
@@ -747,10 +774,11 @@ export function ChatWorkspace({
     const target = matchedSkill ?? activeSkill;
     if (!target.enabled) return true; // allow submit to surface clean locked notice
     if (target.requiresConsent && !rightsConfirmed) return false;
+    if (target.jyotishTemplateId && !hasValidJyotishSource(jyotishSource)) return false;
     if (target.requiresFile) return Boolean(selectedFile);
     const effectivePrompt = matchedSkill ? remainder : input.trim();
     return effectivePrompt.length >= (target.id === 'tts' ? 2 : 5);
-  }, [activeSkill, input, rightsConfirmed, selectedFile, sending]);
+  }, [activeSkill, input, jyotishSource, rightsConfirmed, selectedFile, sending]);
 
   const handleSubmit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -795,6 +823,17 @@ export function ChatWorkspace({
       }
     }
 
+    if (targetSkill.jyotishTemplateId && !hasValidJyotishSource(jyotishSource)) {
+      const template = getJyotishTemplate(targetSkill.jyotishTemplateId);
+      onNotify(
+        isHi
+          ? `ज्योतिष स्क्रिप्ट के लिए शास्त्रीय स्रोत आवश्यक है। ${template?.sourceRequirementHi ?? ''}`
+          : `A classical source is required for ${targetSkill.labelEn}. ${template?.sourceRequirementHi ?? ''}`,
+        'error'
+      );
+      return;
+    }
+
     if (!canSubmit) return;
 
     const payload: RetryPayload = {
@@ -802,8 +841,10 @@ export function ChatWorkspace({
       prompt: matchedSkill ? remainder : input,
       file: selectedFile,
       rightsConfirmed,
+      jyotishSource: targetSkill.jyotishTemplateId ? jyotishSource : undefined,
     };
     setInput('');
+    setJyotishSource('');
     setSelectedFile(null);
     setSlashDismissed(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -849,7 +890,7 @@ export function ChatWorkspace({
           </span>
           <div className="leading-tight">
             <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              {isHi ? 'AI स्किल्स स्टूडियो' : 'AI Skills Studio'}
+              {isHi ? 'ज्योतिष स्किल्स स्टूडियो' : 'Jyotish Skills Studio'}
             </p>
             <p className="text-[10px] text-slate-600 dark:text-slate-400">
               {isHi ? 'Shadow मीटरिंग · ₹0' : 'Shadow metering · ₹0'}
@@ -1299,6 +1340,35 @@ export function ChatWorkspace({
             )}
 
             <div className="rounded-2xl border border-indigo-500/25 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 shadow-md shadow-indigo-500/5 focus-within:ring-2 focus-within:ring-indigo-500/35 dark:focus-within:ring-cyan-400/35 transition">
+              {activeJyotishTemplate && (
+                <div className="mb-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2">
+                  <label
+                    htmlFor="chat-jyotish-source"
+                    className="block text-[11px] font-semibold text-amber-900 dark:text-amber-200"
+                  >
+                    {isHi ? 'शास्त्रीय स्रोत (अनिवार्य)' : 'Classical source (required)'} —{' '}
+                    {isHi ? activeJyotishTemplate.titleHi : activeJyotishTemplate.titleEn}
+                  </label>
+                  <input
+                    id="chat-jyotish-source"
+                    type="text"
+                    value={jyotishSource}
+                    onChange={(e) => setJyotishSource(e.target.value)}
+                    maxLength={500}
+                    placeholder={
+                      isHi
+                        ? 'जैसे: बृहत् पाराशर होरा शास्त्र, अध्याय 6, श्लोक 12'
+                        : 'e.g. Brihat Parashara Hora Shastra, ch. 6, verse 12'
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
+                  />
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {isHi
+                      ? `${activeJyotishTemplate.sourceRequirementHi} दावा-सीमा: ${activeJyotishTemplate.claimBoundaryHi}`
+                      : `Claim boundary: ${activeJyotishTemplate.claimBoundaryHi}`}
+                  </p>
+                </div>
+              )}
               {selectedFile && (
                 <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-indigo-500/10 dark:bg-cyan-500/10 px-3 py-1.5 text-xs text-indigo-800 dark:text-cyan-200">
                   <span className="truncate font-mono">
