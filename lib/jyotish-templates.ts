@@ -30,11 +30,13 @@ export interface JyotishTemplate {
   purposeHi: string;
   /** उपयोगकर्ता को कौन-सा शास्त्रीय स्रोत देना आवश्यक है। */
   sourceRequirementHi: string;
+  sourceRequirementEn: string;
   /** स्क्रिप्ट के अनुभाग, क्रम में। */
   sectionsHi: readonly string[];
   durationSec: { min: number; max: number };
   /** इस template में क्या दावा नहीं किया जा सकता। */
   claimBoundaryHi: string;
+  claimBoundaryEn: string;
   defaultHashtags: readonly string[];
   approvalStatus: JyotishApprovalStatus;
 }
@@ -47,6 +49,8 @@ export const JYOTISH_TEMPLATES: readonly JyotishTemplate[] = [
     purposeHi: 'किसी ग्रह के भावगत अर्थ को शैक्षणिक रूप में समझाना।',
     sourceRequirementHi:
       'ग्रह, भाव और संबंधित शास्त्रीय संदर्भ लिखें (जैसे ग्रंथ का नाम, अध्याय/श्लोक या आधार-टिप्पणी)।',
+    sourceRequirementEn:
+      'Write the planet, house, and the classical reference (such as text name, chapter/verse, or basis note).',
     sectionsHi: [
       'जिज्ञासा प्रश्न (hook)',
       'ग्रह का परिचय',
@@ -57,6 +61,8 @@ export const JYOTISH_TEMPLATES: readonly JyotishTemplate[] = [
     durationSec: { min: 45, max: 90 },
     claimBoundaryHi:
       'किसी व्यक्ति के जीवन की निश्चित भविष्यवाणी न करें। विवाह, स्वास्थ्य, धन-हानि या करियर के परिणाम की गारंटी न दें। केवल सामान्य शैक्षणिक प्रवृत्तियाँ बताएँ।',
+    claimBoundaryEn:
+      'Do not make definite predictions about any person. Never guarantee outcomes about marriage, health, wealth loss, or career. Present only general educational tendencies.',
     defaultHashtags: ['#ज्योतिषशिक्षा', '#ग्रहभाव', '#वैदिकज्योतिष'],
     approvalStatus: 'draft',
   },
@@ -67,6 +73,8 @@ export const JYOTISH_TEMPLATES: readonly JyotishTemplate[] = [
     purposeHi: 'दिन की तिथि, वार और स्रोतगत पंचांग विवरण प्रस्तुत करना।',
     sourceRequirementHi:
       'दिनांक और स्थान के साथ पंचांग स्रोत लिखें (जैसे "14 जनवरी 2027, वाराणसी — <स्रोत का नाम>")। गणना स्वयं न बनाई जाए।',
+    sourceRequirementEn:
+      'Write the panchang source with date and place (e.g. "14 Jan 2027, Varanasi — <source name>"). Do not invent the calculation.',
     sectionsHi: [
       'तिथि और वार',
       'सूर्योदय और सूर्यास्त (केवल स्रोत में दिए हों तभी)',
@@ -77,6 +85,8 @@ export const JYOTISH_TEMPLATES: readonly JyotishTemplate[] = [
     durationSec: { min: 30, max: 60 },
     claimBoundaryHi:
       'पंचांग गणना स्वयं न गढ़ें; केवल दिए गए स्रोत से लिखें। स्थान और अयनांश/मत अलग हो सकता है — यह सीमा स्पष्ट करें। मुहूर्त को व्यक्तिगत सफलता की गारंटी न कहें।',
+    claimBoundaryEn:
+      'Never invent panchang calculations; write only from the given source. Place and ayanamsha conventions can differ — state this limit. Never present a muhurta as a guarantee of personal success.',
     defaultHashtags: ['#दैनिकपंचांग', '#पंचांग', '#तिथि'],
     approvalStatus: 'draft',
   },
@@ -87,6 +97,8 @@ export const JYOTISH_TEMPLATES: readonly JyotishTemplate[] = [
     purposeHi: 'त्योहार की तिथि, समय-सीमा और शैक्षणिक महत्त्व समझाना।',
     sourceRequirementHi:
       'त्योहार का नाम और तिथि-निर्णय का स्रोत लिखें (वर्ष/स्थान सहित पंचांग या निर्णय-संदर्भ)।',
+    sourceRequirementEn:
+      'Write the festival name and the source of the tithi decision (panchang or decision reference with year and place).',
     sectionsHi: [
       'त्योहार का नाम',
       'तिथि और समय-सीमा (स्रोतगत)',
@@ -97,6 +109,8 @@ export const JYOTISH_TEMPLATES: readonly JyotishTemplate[] = [
     durationSec: { min: 30, max: 60 },
     claimBoundaryHi:
       'तिथि-निर्णय में मतभेद संभव है; एकमात्र सत्य होने का दावा न करें। व्रत/विधि के फल की गारंटी और स्वास्थ्य-चमत्कार के दावे न करें।',
+    claimBoundaryEn:
+      'Tithi decisions can differ across traditions; never claim one sole truth. Do not guarantee the fruit of a vow or rite, and avoid health or miracle claims.',
     defaultHashtags: ['#तिथित्योहार', '#त्योहार', '#पंचांग'],
     approvalStatus: 'draft',
   },
@@ -107,6 +121,8 @@ export const JYOTISH_TEMPLATES: readonly JyotishTemplate[] = [
     purposeHi: 'शास्त्रीय श्लोक का शब्दार्थ और भावार्थ शैक्षणिक रूप में प्रस्तुत करना।',
     sourceRequirementHi:
       'मूल श्लोक अनिवार्य है — ग्रंथ का नाम, अध्याय और श्लोक संख्या सहित पूरा पाठ लिखें।',
+    sourceRequirementEn:
+      'The original verse is mandatory — write the full text with scripture name, chapter, and verse number.',
     sectionsHi: [
       'श्लोक पाठ',
       'शब्दार्थ',
@@ -117,6 +133,8 @@ export const JYOTISH_TEMPLATES: readonly JyotishTemplate[] = [
     durationSec: { min: 60, max: 120 },
     claimBoundaryHi:
       'मूल पाठ न बदलें और नया श्लोक न गढ़ें। आधुनिक टीका की लंबी नकल न करें; अनुवाद को अपनी व्याख्या से अलग रखें। श्लोक के चमत्कारी फल का दावा न करें।',
+    claimBoundaryEn:
+      'Never alter the original text or invent a verse. Do not reproduce long modern commentary; keep translation separate from your explanation. Do not claim miraculous fruits of the verse.',
     defaultHashtags: ['#शास्त्रव्याख्या', '#श्लोक', '#वैदिकज्ञान'],
     approvalStatus: 'draft',
   },
@@ -127,6 +145,8 @@ export const JYOTISH_TEMPLATES: readonly JyotishTemplate[] = [
     purposeHi: 'सामान्य ज्योतिष जिज्ञासा का शैक्षणिक उत्तर देना।',
     sourceRequirementHi:
       'उत्तर के शास्त्रीय आधार का संदर्भ लिखें (ग्रंथ/अध्याय या सामान्य शिक्षा-स्रोत)।',
+    sourceRequirementEn:
+      'Write the classical basis for the answer (scripture/chapter reference or a general education source).',
     sectionsHi: [
       'प्रश्न',
       'संक्षिप्त उत्तर',
@@ -137,6 +157,8 @@ export const JYOTISH_TEMPLATES: readonly JyotishTemplate[] = [
     durationSec: { min: 30, max: 60 },
     claimBoundaryHi:
       'व्यक्तिगत स्वास्थ्य, विवाह या आर्थिक प्रश्न पर निश्चित उत्तर न दें। सामान्य शिक्षा दें और आवश्यकता पड़ने पर योग्य विशेषज्ञ से परामर्श की सीमा बताएँ।',
+    claimBoundaryEn:
+      'Never give a definite answer to personal health, marriage, or money questions. Give general education and state the limit of consulting a qualified expert where needed.',
     defaultHashtags: ['#प्रश्नोत्तर', '#ज्योतिषज्ञान', '#वैदिकज्योतिष'],
     approvalStatus: 'draft',
   },
@@ -183,7 +205,7 @@ export function buildJyotishScriptInstruction(args: {
     `टेम्पलेट: ${template.titleHi} — उद्देश्य: ${template.purposeHi}`,
     `शास्त्रीय स्रोत (उपयोगकर्ता-प्रदत्त; इसी को आधार मानें, नया स्रोत/श्लोक/तिथि/गणना न गढ़ें): "${sourceCitation.trim()}"`,
     `क्रमशः इन अनुभागों में लिखें:\n${sections}`,
-    `दावा-सीमा (अनिवार्य): ${template.claimBoundaryHi}`,
+    `दावा-सीमा (अनिवार्य) / Claim boundary: ${language === 'hi' ? template.claimBoundaryHi : template.claimBoundaryEn}`,
     'सार्वभौम नियम: निश्चित भविष्यवाणी, गारंटी या चमत्कार का दावा न करें। चिकित्सा, विवाह-निर्णय या निवेश की सलाह न दें। जो बात दिए गए स्रोत में न हो, उसे "स्रोत में उपलब्ध नहीं" कहें; अनिश्चित बात को अनिश्चित ही कहें।',
     disclaimer,
     languageLine,

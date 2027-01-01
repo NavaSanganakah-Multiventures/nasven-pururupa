@@ -1,4 +1,11 @@
+import { JYOTISH_TEMPLATES, type JyotishTemplateId } from './jyotish-templates';
+
 export type SkillId =
+  | 'jyotish_grah_bhava'
+  | 'jyotish_panchang'
+  | 'jyotish_tithi_tyohar'
+  | 'jyotish_shlok'
+  | 'jyotish_prashn_uttar'
   | 'script'
   | 'titles'
   | 'subtitles'
@@ -9,7 +16,7 @@ export type SkillId =
   | 'video_gen'
   | 'voice_clone';
 
-export type SkillCategory = 'create' | 'extract' | 'audio' | 'future';
+export type SkillCategory = 'jyotish' | 'create' | 'extract' | 'audio' | 'future';
 
 export interface PururupaSkill {
   id: SkillId;
@@ -30,6 +37,10 @@ export interface PururupaSkill {
   requiresConsent: boolean;
   enabled: boolean;
   acceptMime?: string;
+  /** ज्योतिष skill हो तो संबंधित Jyotish template id (स्रोत + दावा-सीमा प्रवाह)। */
+  jyotishTemplateId?: JyotishTemplateId;
+  /** ज्योतिष skill पर शास्त्रीय स्रोत अनिवार्य है। */
+  requiresShastriyaSource?: boolean;
 }
 
 export interface SceneCard {
@@ -38,12 +49,72 @@ export interface SceneCard {
   content: string;
 }
 
+const JYOTISH_SKILL_IDS: Record<JyotishTemplateId, SkillId> = {
+  'grah-bhava-shiksha': 'jyotish_grah_bhava',
+  'dainik-panchang': 'jyotish_panchang',
+  'tithi-tyohar': 'jyotish_tithi_tyohar',
+  'granth-shlok-vyakhya': 'jyotish_shlok',
+  'prashn-uttar-reel': 'jyotish_prashn_uttar',
+};
+
+const JYOTISH_SKILL_SLASH: Record<JyotishTemplateId, string> = {
+  'grah-bhava-shiksha': '/jyotish-grah',
+  'dainik-panchang': '/jyotish-panchang',
+  'tithi-tyohar': '/jyotish-tithi',
+  'granth-shlok-vyakhya': '/jyotish-shlok',
+  'prashn-uttar-reel': '/jyotish-prashn',
+};
+
+const JYOTISH_SKILL_ACCENTS: ReadonlyArray<{ gradient: string; softBg: string }> = [
+  { gradient: 'from-amber-500 via-orange-600 to-red-500', softBg: 'bg-orange-500/10 text-orange-700 dark:text-orange-300 border-orange-500/20' },
+  { gradient: 'from-yellow-400 via-amber-500 to-orange-500', softBg: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20' },
+  { gradient: 'from-rose-500 via-red-500 to-amber-600', softBg: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20' },
+  { gradient: 'from-violet-600 via-purple-600 to-amber-600', softBg: 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/20' },
+  { gradient: 'from-orange-500 via-amber-600 to-yellow-500', softBg: 'bg-yellow-500/10 text-yellow-700 dark:text-yellow-300 border-yellow-500/20' },
+];
+
+export function getJyotishSkillIdForTemplate(templateId: JyotishTemplateId): SkillId {
+  return JYOTISH_SKILL_IDS[templateId];
+}
+
+export function isJyotishSkill(skill: PururupaSkill): boolean {
+  return Boolean(skill.jyotishTemplateId);
+}
+
+/**
+ * ज्योतिष skills registry से स्वतः बनती हैं ताकि हर Jyotish template
+ * के लिए Chat में skill उपलब्ध हो — templates और skills कभी out of sync नहीं होंगे।
+ */
+const JYOTISH_BUILTIN_SKILLS: readonly PururupaSkill[] = JYOTISH_TEMPLATES.map((template, index) => {
+  const accent = JYOTISH_SKILL_ACCENTS[index % JYOTISH_SKILL_ACCENTS.length];
+  return {
+    id: JYOTISH_SKILL_IDS[template.id],
+    slash: JYOTISH_SKILL_SLASH[template.id],
+    labelHi: template.titleHi,
+    labelEn: template.titleEn,
+    descriptionHi: template.purposeHi,
+    descriptionEn: `${template.titleEn} — ${template.durationSec.min}–${template.durationSec.max}s educational script draft (classical source required).`,
+    placeholderHi: `विषय लिखें (${template.durationSec.min}–${template.durationSec.max} सेकंड ${template.titleHi} स्क्रिप्ट) — शास्त्रीय स्रोत नीचे अनिवार्य है…`,
+    placeholderEn: `Describe your topic for a ${template.durationSec.min}–${template.durationSec.max}s ${template.titleEn} script — classical source is required below…`,
+    category: 'jyotish',
+    accentGradient: accent.gradient,
+    accentSoftBg: accent.softBg,
+    endpoint: '/api/ai/assist',
+    modelId: 'assist-fast-v1',
+    requiresFile: false,
+    requiresConsent: false,
+    enabled: true,
+    jyotishTemplateId: template.id,
+    requiresShastriyaSource: true,
+  };
+});
+
 /**
  * Modular built-in Skill Registry for NASVEN Pururupa's Chat + Skills Studio.
  * Paid / GPU skills (`video_gen`, `voice_clone`) remain locked (`enabled: false`)
  * until explicit Director approval.
  */
-export const BUILTIN_SKILLS: readonly PururupaSkill[] = [
+const GENERAL_BUILTIN_SKILLS: readonly PururupaSkill[] = [
   {
     id: 'script',
     slash: '/script',
@@ -209,6 +280,15 @@ export const BUILTIN_SKILLS: readonly PururupaSkill[] = [
     enabled: false,
   },
 ] as const;
+
+/**
+ * Studio ज्योतिष-प्रथम है: ज्योतिष skills सूची में सबसे पहले आती हैं,
+ * सामान्य संपादन/उपकरण skills उनके बाद सहायक भूमिका में रहती हैं।
+ */
+export const BUILTIN_SKILLS: readonly PururupaSkill[] = [
+  ...JYOTISH_BUILTIN_SKILLS,
+  ...GENERAL_BUILTIN_SKILLS,
+];
 
 export function getSkillById(id: SkillId): PururupaSkill {
   return BUILTIN_SKILLS.find((skill) => skill.id === id) ?? BUILTIN_SKILLS[0];

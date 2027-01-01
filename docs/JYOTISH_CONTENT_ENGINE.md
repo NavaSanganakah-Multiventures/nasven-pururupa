@@ -4,6 +4,8 @@
 > Pururupa केवल ज्योतिष सामग्री का studio है और **केवल paid रहेगा —
 > free plan किसी के लिए नहीं**। भुगतान `nasven-system` के एक ही
 > prepaid wallet से होगा; Pururupa का अलग wallet नहीं बनेगा।
+> पूर्ण product design (navigation, screens, workflow, roadmap):
+> `docs/JYOTISH_VEDIC_STUDIO_DESIGN.md`।
 
 ## टेम्पलेट प्रवाह (इस चरण में लागू)
 
