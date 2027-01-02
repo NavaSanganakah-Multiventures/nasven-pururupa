@@ -26,6 +26,11 @@ import {
   updateMarketingConsent,
 } from '@/lib/consent';
 import { t } from '@/lib/i18n';
+import {
+  getJyotishTemplate,
+  type JyotishApprovalStatus,
+  type JyotishTemplateId,
+} from '@/lib/jyotish-templates';
 import type { SkillId } from '@/lib/skills';
 import { reconcileUnchangedProjectRevisions } from '@/lib/workspace-project-reconcile';
 import {
@@ -107,6 +112,7 @@ function PururupaAppInner() {
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newRatio, setNewRatio] = useState<AspectRatio>('16:9');
+  const [newJyotishTemplateId, setNewJyotishTemplateId] = useState<JyotishTemplateId | ''>('');
   const [newError, setNewError] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -636,12 +642,31 @@ function PururupaAppInner() {
     [scheduleProjectSync]
   );
 
-  const openNewProjectDialog = (presetRatio?: AspectRatio, presetTitle?: string) => {
+  const openNewProjectDialog = (
+    presetRatio?: AspectRatio,
+    presetTitle?: string,
+    presetJyotishTemplateId?: JyotishTemplateId
+  ) => {
     if (presetRatio) setNewRatio(presetRatio);
     if (presetTitle) setNewTitle(presetTitle);
+    setNewJyotishTemplateId(presetJyotishTemplateId ?? '');
     setNewError('');
     setShowNewDialog(true);
   };
+
+  /** अनुमोदन स्थिति बदलना (revision bump handleUpdateProject करता है)। */
+  const handleSetProjectApproval = useCallback(
+    (projectId: string, status: JyotishApprovalStatus) => {
+      const existing = projectsRef.current.find((p) => p.id === projectId);
+      if (!existing?.jyotishTemplateId) return;
+      handleUpdateProject({
+        ...existing,
+        approvalStatus: status,
+        approvedAt: status === 'approved' ? new Date().toISOString() : null,
+      });
+    },
+    [handleUpdateProject]
+  );
 
   const handleCreateProject = (e: React.FormEvent) => {
     e.preventDefault();
@@ -665,6 +690,11 @@ function PururupaAppInner() {
       status: 'draft',
       isDemo: false,
       revision: 1,
+      jyotishTemplateId: newJyotishTemplateId ? newJyotishTemplateId : undefined,
+      jyotishSourceCitation: undefined,
+      approvalStatus: newJyotishTemplateId ? 'draft' : undefined,
+      approvalNote: undefined,
+      approvedAt: null,
       media: [],
       activeMediaId: null,
       activeAudioId: null,
@@ -698,6 +728,7 @@ function PururupaAppInner() {
     setActiveProjectId(created.id);
     setNewTitle('');
     setNewDesc('');
+    setNewJyotishTemplateId('');
     setNewError('');
     setShowNewDialog(false);
     setView('studio');
@@ -1329,6 +1360,7 @@ function PururupaAppInner() {
                     setChatSkillPreset(skillId);
                     setView('chat');
                   }}
+                  onSetProjectApproval={handleSetProjectApproval}
                 />
               )}
 
@@ -1660,6 +1692,14 @@ function PururupaAppInner() {
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
             />
           </div>
+
+          {newJyotishTemplateId && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              {locale === 'hi' ? 'ज्योतिष टेम्पलेट संलग्न होगा' : 'Jyotish template will be attached'}:{' '}
+              <strong>{getJyotishTemplate(newJyotishTemplateId)?.titleHi}</strong> ·{' '}
+              {locale === 'hi' ? 'अनुमोदन स्थिति: ड्राफ़्ट' : 'Approval status: Draft'}
+            </div>
+          )}
 
           <div>
             <label htmlFor="new-proj-desc" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">

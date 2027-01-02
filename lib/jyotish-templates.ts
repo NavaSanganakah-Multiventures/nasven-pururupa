@@ -23,6 +23,31 @@ export type JyotishTemplateId = (typeof JYOTISH_TEMPLATE_IDS)[number];
 /** सामग्री अनुमोदन स्थिति। नया ड्राफ़्ट हमेशा `draft` से शुरू होता है। */
 export type JyotishApprovalStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected';
 
+export const JYOTISH_APPROVAL_STATUSES = [
+  'draft',
+  'pending_approval',
+  'approved',
+  'rejected',
+] as const;
+
+export function isJyotishApprovalStatus(value: string | undefined | null): value is JyotishApprovalStatus {
+  return typeof value === 'string' && (JYOTISH_APPROVAL_STATUSES as readonly string[]).includes(value);
+}
+
+export const JYOTISH_APPROVAL_LABELS_HI: Record<JyotishApprovalStatus, string> = {
+  draft: 'ड्राफ़्ट',
+  pending_approval: 'अनुमोदन हेतु लंबित',
+  approved: 'स्वीकृत',
+  rejected: 'सुधार हेतु लौटाया गया',
+};
+
+export const JYOTISH_APPROVAL_LABELS_EN: Record<JyotishApprovalStatus, string> = {
+  draft: 'Draft',
+  pending_approval: 'Pending approval',
+  approved: 'Approved',
+  rejected: 'Returned for fixes',
+};
+
 export interface JyotishTemplate {
   id: JyotishTemplateId;
   titleHi: string;

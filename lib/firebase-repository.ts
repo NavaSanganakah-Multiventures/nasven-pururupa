@@ -23,6 +23,7 @@ import {
   sanitizeUserProfilePayload,
   toSafeFirestoreId,
 } from './firebase-validation';
+import { isJyotishApprovalStatus, isJyotishTemplateId } from './jyotish-templates';
 import type {
   ConsentEvent,
   MediaAsset,
@@ -189,6 +190,18 @@ export async function loadCloudProjects(uid: string): Promise<Project[]> {
         status: data.status === 'archived' ? 'archived' : 'draft',
         isDemo: Boolean(data.isDemo),
         revision: typeof data.revision === 'number' ? data.revision : 1,
+        jyotishTemplateId:
+          typeof data.jyotishTemplateId === 'string' && isJyotishTemplateId(data.jyotishTemplateId)
+            ? data.jyotishTemplateId
+            : undefined,
+        jyotishSourceCitation:
+          typeof data.jyotishSourceCitation === 'string' && data.jyotishSourceCitation
+            ? data.jyotishSourceCitation
+            : undefined,
+        approvalStatus: isJyotishApprovalStatus(data.approvalStatus) ? data.approvalStatus : undefined,
+        approvalNote:
+          typeof data.approvalNote === 'string' && data.approvalNote ? data.approvalNote : undefined,
+        approvedAt: typeof data.approvedAt === 'string' && data.approvedAt ? data.approvedAt : null,
         media,
         activeMediaId: typeof data.activeMediaId === 'string' && data.activeMediaId ? data.activeMediaId : null,
         activeAudioId: typeof data.activeAudioId === 'string' && data.activeAudioId ? data.activeAudioId : null,
@@ -243,6 +256,11 @@ export async function saveCloudProject(uid: string, project: Project): Promise<v
         status: payload.status,
         isDemo: payload.isDemo,
         revision: payload.revision,
+        jyotishTemplateId: payload.jyotishTemplateId,
+        jyotishSourceCitation: payload.jyotishSourceCitation,
+        approvalStatus: payload.approvalStatus,
+        approvalNote: payload.approvalNote,
+        approvedAt: payload.approvedAt,
         activeMediaId: payload.activeMediaId,
         activeAudioId: payload.activeAudioId,
         subtitles: payload.subtitles,

@@ -1,3 +1,5 @@
+import type { JyotishApprovalStatus, JyotishTemplateId } from './jyotish-templates';
+
 export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:3';
 export type MediaKind = 'image' | 'video' | 'audio' | 'subtitle';
 export type AuthMode = 'local' | 'self-hosted-firebase' | 'official-nasven-oidc';
@@ -55,6 +57,16 @@ export interface Project {
   status: 'draft' | 'archived';
   isDemo?: boolean;
   revision?: number;
+  /** ज्योतिष studio: संलग्न template (Firestore में sanitized होकर जाता है)। */
+  jyotishTemplateId?: JyotishTemplateId;
+  /** ज्योतिष studio: उपयोगकर्ता-प्रदत्त शास्त्रीय स्रोत उद्धरण। */
+  jyotishSourceCitation?: string;
+  /** ज्योतिष अनुमोदन स्थिति; template वाले project पर डिफ़ॉल्ट `draft`। */
+  approvalStatus?: JyotishApprovalStatus;
+  /** अनुमोदन टिप्पणी (निर्णय का कारण/सुधार निर्देश)। */
+  approvalNote?: string;
+  /** स्वीकृति का समय (ISO) — स्वीकृत स्थिति में ही सेट। */
+  approvedAt?: string | null;
   media: MediaAsset[];
   activeMediaId: string | null;
   activeAudioId: string | null;

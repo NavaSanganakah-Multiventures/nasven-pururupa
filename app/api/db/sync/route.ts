@@ -9,6 +9,7 @@ import {
   sanitizeUserProfilePayload,
   toSafeFirestoreId,
 } from '@/lib/firebase-validation';
+import { isJyotishApprovalStatus, isJyotishTemplateId } from '@/lib/jyotish-templates';
 import { SESSION_COOKIE_NAME, getSessionAsync, isAllowedRequestOrigin } from '@/lib/oauth';
 import { redactSecrets } from '@/lib/redact';
 import { decideWorkspaceProjectWrite } from '@/lib/workspace-project-revision';
@@ -160,6 +161,18 @@ export async function GET(request: NextRequest) {
           status: d.status === 'archived' ? 'archived' : 'draft',
           isDemo: Boolean(d.isDemo),
           revision: typeof d.revision === 'number' ? d.revision : 1,
+          jyotishTemplateId:
+            typeof d.jyotishTemplateId === 'string' && isJyotishTemplateId(d.jyotishTemplateId)
+              ? d.jyotishTemplateId
+              : undefined,
+          jyotishSourceCitation:
+            typeof d.jyotishSourceCitation === 'string' && d.jyotishSourceCitation
+              ? d.jyotishSourceCitation
+              : undefined,
+          approvalStatus: isJyotishApprovalStatus(d.approvalStatus) ? d.approvalStatus : undefined,
+          approvalNote:
+            typeof d.approvalNote === 'string' && d.approvalNote ? d.approvalNote : undefined,
+          approvedAt: typeof d.approvedAt === 'string' && d.approvedAt ? d.approvedAt : null,
           media: Array.isArray(d.mediaItems) ? d.mediaItems : [],
           activeMediaId: typeof d.activeMediaId === 'string' && d.activeMediaId ? d.activeMediaId : null,
           activeAudioId: typeof d.activeAudioId === 'string' && d.activeAudioId ? d.activeAudioId : null,

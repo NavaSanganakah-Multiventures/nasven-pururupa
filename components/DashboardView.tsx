@@ -20,7 +20,13 @@ import {
 } from 'lucide-react';
 import { AI_CAPABILITIES } from '@/lib/ai-providers';
 import { t } from '@/lib/i18n';
-import { JYOTISH_TEMPLATES } from '@/lib/jyotish-templates';
+import {
+  JYOTISH_TEMPLATES,
+  getJyotishTemplate,
+  hasValidJyotishSource,
+  type JyotishApprovalStatus,
+  type JyotishTemplateId,
+} from '@/lib/jyotish-templates';
 import { getJyotishSkillIdForTemplate, type SkillId } from '@/lib/skills';
 import type { AspectRatio, Locale, ProcessingJob, Project } from '@/lib/types';
 import { formatTimecode } from '@/lib/subtitles';
@@ -44,13 +50,15 @@ interface DashboardViewProps {
   lastDbSyncAt: string | null;
   onOpenProject: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
-  onNewProject: (presetRatio?: AspectRatio, presetTitle?: string) => void;
+  onNewProject: (presetRatio?: AspectRatio, presetTitle?: string, presetJyotishTemplateId?: JyotishTemplateId) => void;
   onRefreshFromCloud: () => void;
   onGoToExtract: () => void;
   onGoToAI: () => void;
   onGoToDocs: () => void;
   /** ज्योतिष hub कार्ड से Chat studio में संबंधित ज्योतिष skill खोलें। */
   onOpenJyotishSkill?: (skillId: SkillId) => void;
+  /** अनुमोदन कतार से ज्योतिष project की अनुमोदन स्थिति बदलें। */
+  onSetProjectApproval?: (projectId: string, status: JyotishApprovalStatus) => void;
 }
 
 const TEMPLATES: Array<{ ratio: AspectRatio; hi: string; en: string; descHi: string; descEn: string }> = [
@@ -102,6 +110,7 @@ export function DashboardView({
   onGoToAI,
   onGoToDocs,
   onOpenJyotishSkill,
+  onSetProjectApproval,
 }: DashboardViewProps) {
   const [query, setQuery] = useState('');
 
@@ -115,6 +124,26 @@ export function DashboardView({
         );
       })
     : projects;
+
+  // अनुमोदन कतार: ज्योतिष projects — लंबित पहले, फिर draft/rejected, अंत में approved।
+  const approvalRank: Record<string, number> = {
+    pending_approval: 0,
+    draft: 1,
+    rejected: 2,
+    approved: 3,
+  };
+  const jyotishApprovalQueue = projects
+    .filter((p) => Boolean(p.jyotishTemplateId))
+    .sort(
+      (a, b) =>
+        (approvalRank[a.approvalStatus ?? 'draft'] ?? 1) - (approvalRank[b.approvalStatus ?? 'draft'] ?? 1)
+    );
+  const approvalStatusMeta: Record<JyotishApprovalStatus, { hi: string; en: string; className: string }> = {
+    draft: { hi: 'ड्राफ़्ट', en: 'Draft', className: 'border-slate-400/40 bg-slate-500/10 text-slate-700 dark:text-slate-200' },
+    pending_approval: { hi: 'अनुमोदन हेतु लंबित', en: 'Pending approval', className: 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300' },
+    approved: { hi: 'स्वीकृत', en: 'Approved', className: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300' },
+    rejected: { hi: 'सुधार हेतु लौटाया', en: 'Returned for fixes', className: 'border-red-500/40 bg-red-500/10 text-red-800 dark:text-red-300' },
+  };
 
   const totalMedia = projects.reduce((sum, p) => sum + p.media.length, 0);
   const totalSubtitles = projects.reduce((sum, p) => sum + p.subtitles.length, 0);
@@ -394,31 +423,54 @@ export function DashboardView({
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {JYOTISH_TEMPLATES.map((template) => (
-            <button
+            <div
               key={template.id}
-              type="button"
-              onClick={() =>
-                onOpenJyotishSkill
-                  ? onOpenJyotishSkill(getJyotishSkillIdForTemplate(template.id))
-                  : onGoToAI()
-              }
-              className="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/85 dark:bg-slate-900 p-4 text-left hover:border-amber-500 dark:hover:border-amber-400 transition-colors"
+              className="flex flex-col gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/85 dark:bg-slate-900 p-4 hover:border-amber-500 dark:hover:border-amber-400 transition-colors"
             >
-              <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                <BookOpen className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
-                {locale === 'hi' ? template.titleHi : template.titleEn}
-              </span>
-              <span className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                {template.purposeHi}
-              </span>
-              <span className="font-mono text-[11px] font-medium text-[#1e3a5f] dark:text-sky-400">
-                {template.durationSec.min}–{template.durationSec.max} {locale === 'hi' ? 'सेकंड · 9:16 reel प्रारूप' : 'seconds · 9:16 reel format'}
-              </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 dark:text-amber-400">
-                {locale === 'hi' ? 'स्क्रिप्ट बनाएँ' : 'Create script'}
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenJyotishSkill
+                    ? onOpenJyotishSkill(getJyotishSkillIdForTemplate(template.id))
+                    : onGoToAI()
+                }
+                className="flex flex-col items-start gap-1.5 text-left"
+              >
+                <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <BookOpen className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                  {locale === 'hi' ? template.titleHi : template.titleEn}
+                </span>
+                <span className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                  {template.purposeHi}
+                </span>
+                <span className="font-mono text-[11px] font-medium text-[#1e3a5f] dark:text-sky-400">
+                  {template.durationSec.min}–{template.durationSec.max} {locale === 'hi' ? 'सेकंड · 9:16 reel प्रारूप' : 'seconds · 9:16 reel format'}
+                </span>
+              </button>
+              <div className="mt-auto flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenJyotishSkill
+                      ? onOpenJyotishSkill(getJyotishSkillIdForTemplate(template.id))
+                      : onGoToAI()
+                  }
+                  className="inline-flex items-center gap-1 rounded-md bg-[#1e3a5f] dark:bg-sky-500 px-2.5 py-1.5 text-[11px] font-medium text-white dark:text-slate-950"
+                >
+                  {locale === 'hi' ? 'स्क्रिप्ट बनाएँ' : 'Create script'}
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNewProject('9:16', locale === 'hi' ? template.titleHi : template.titleEn, template.id)
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-500/50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+                >
+                  {locale === 'hi' ? 'प्रोजेक्ट बनाएँ' : 'Create project'}
+                </button>
+              </div>
+            </div>
           ))}
         </div>
       </section>
@@ -485,6 +537,117 @@ export function DashboardView({
           </div>
         </div>
       </section>
+
+      {/* अनुमोदन कतार — ज्योतिष projects (slice-3) */}
+      {jyotishApprovalQueue.length > 0 && (
+        <section className="space-y-4 rounded-2xl border border-amber-500/25 bg-white dark:bg-slate-900 p-5">
+          <div className="space-y-1">
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+              <BookOpen className="h-5 w-5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              {locale === 'hi' ? 'अनुमोदन कतार' : 'Approval Queue'}
+            </h2>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              {locale === 'hi'
+                ? 'केवल ज्योतिष प्रोजेक्ट · लंबित पहले दिखते हैं · स्वीकृति के बिना export/publish package नहीं बनेगा।'
+                : 'Jyotish projects only · pending first · no export/publish package without approval.'}
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {jyotishApprovalQueue.map((project) => {
+              const status: JyotishApprovalStatus = project.approvalStatus ?? 'draft';
+              const meta = approvalStatusMeta[status];
+              const template = project.jyotishTemplateId ? getJyotishTemplate(project.jyotishTemplateId) : null;
+              const sourceValid = hasValidJyotishSource(project.jyotishSourceCitation);
+              return (
+                <div
+                  key={project.id}
+                  className="flex flex-col gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/40 p-4"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenProject(project.id)}
+                    className="text-left text-sm font-semibold text-slate-900 dark:text-slate-100 hover:underline"
+                  >
+                    {project.title}
+                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.className}`}>
+                      {locale === 'hi' ? meta.hi : meta.en}
+                    </span>
+                    {template && (
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {locale === 'hi' ? template.titleHi : template.titleEn}
+                      </span>
+                    )}
+                  </div>
+                  {project.jyotishSourceCitation && (
+                    <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                      {locale === 'hi' ? 'स्रोत: ' : 'Source: '}
+                      {project.jyotishSourceCitation}
+                    </p>
+                  )}
+                  {status === 'approved' && project.approvedAt && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {locale === 'hi' ? 'स्वीकृत:' : 'Approved:'} {project.approvedAt.slice(0, 10)}
+                    </p>
+                  )}
+                  {project.approvalNote && (
+                    <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                      {locale === 'hi' ? 'टिप्पणी: ' : 'Note: '}
+                      {project.approvalNote}
+                    </p>
+                  )}
+                  {!sourceValid && (
+                    <p role="alert" className="text-[11px] leading-relaxed text-red-700 dark:text-red-400">
+                      {locale === 'hi'
+                        ? 'शास्त्रीय स्रोत आवश्यक है (कम से कम 12 अक्षर) — Studio के ज्योतिष tab में दें।'
+                        : 'A classical source (12+ characters) is required — add it in the Studio Jyotish tab.'}
+                    </p>
+                  )}
+                  <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpenProject(project.id)}
+                      className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-800 dark:text-slate-200"
+                    >
+                      {locale === 'hi' ? 'खोलें' : 'Open'}
+                    </button>
+                    {onSetProjectApproval && (status === 'draft' || status === 'rejected') && (
+                      <button
+                        type="button"
+                        disabled={!sourceValid}
+                        onClick={() => onSetProjectApproval(project.id, 'pending_approval')}
+                        className="rounded-md bg-amber-700 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-amber-800 disabled:opacity-50"
+                      >
+                        {locale === 'hi' ? 'अनुमोदन हेतु भेजें' : 'Send for approval'}
+                      </button>
+                    )}
+                    {onSetProjectApproval && status === 'pending_approval' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={!sourceValid}
+                          onClick={() => onSetProjectApproval(project.id, 'approved')}
+                          className="rounded-md bg-emerald-700 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          {locale === 'hi' ? 'स्वीकृत करें' : 'Approve'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSetProjectApproval(project.id, 'rejected')}
+                          className="rounded-md border border-red-500/50 px-2.5 py-1.5 text-[11px] font-medium text-red-700 dark:text-red-300"
+                        >
+                          {locale === 'hi' ? 'लौटाएँ' : 'Return'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Projects library with search */}
       <section className="space-y-5">

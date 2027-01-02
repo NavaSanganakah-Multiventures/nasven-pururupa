@@ -26,6 +26,18 @@ test('bulk sync recognizes identical equal or older content without rewriting ti
   assert.equal(decideWorkspaceProjectWrite(cloud, fixture(3)), 'unchanged');
 });
 
+test('bulk sync treats legacy docs missing jyotish fields as unchanged, still conflicts on divergence', () => {
+  const payload = fixture(4);
+  const legacy: Record<string, unknown> = { ...payload };
+  delete legacy.jyotishTemplateId;
+  delete legacy.jyotishSourceCitation;
+  delete legacy.approvalStatus;
+  delete legacy.approvalNote;
+  delete legacy.approvedAt;
+  assert.equal(decideWorkspaceProjectWrite(legacy, payload), 'unchanged');
+  assert.equal(decideWorkspaceProjectWrite(legacy, fixture(4, 'Divergent edit')), 'conflict');
+});
+
 test('bulk sync allows new projects and strictly newer revisions', () => {
   assert.equal(decideWorkspaceProjectWrite(undefined, fixture(1)), 'create');
   assert.equal(decideWorkspaceProjectWrite({ ...fixture(4) }, fixture(5)), 'update');

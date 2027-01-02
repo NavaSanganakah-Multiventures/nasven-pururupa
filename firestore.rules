@@ -123,6 +123,19 @@ service cloud.firestore {
         && data.revision is int
         && data.revision >= 1
         && data.revision <= 1000000
+        && isValidString(data.get('jyotishTemplateId', ''), 0, 64)
+        && (data.get('jyotishTemplateId', '') == ''
+          || data.get('jyotishTemplateId', '') in ['grah-bhava-shiksha', 'dainik-panchang', 'tithi-tyohar', 'granth-shlok-vyakhya', 'prashn-uttar-reel'])
+        && isValidString(data.get('jyotishSourceCitation', ''), 0, 500)
+        && (data.get('approvalStatus', '') is string)
+        && data.get('approvalStatus', '') in ['', 'draft', 'pending_approval', 'approved', 'rejected']
+        && (data.get('approvalStatus', '') == '' || data.get('jyotishTemplateId', '') != '')
+        && (data.get('approvalStatus', '') != 'pending_approval' && data.get('approvalStatus', '') != 'approved'
+          || data.get('jyotishSourceCitation', '').size() >= 12)
+        && (data.get('approvalStatus', '') == 'approved' || data.get('approvedAt', '') == '')
+        && (data.get('approvalStatus', '') != 'approved' || data.get('approvedAt', '').size() >= 10)
+        && isValidString(data.get('approvalNote', ''), 0, 500)
+        && isValidString(data.get('approvedAt', ''), 0, 64)
         && isValidString(data.activeMediaId, 0, 128)
         && isValidString(data.activeAudioId, 0, 128)
         && isBoundedList(data.subtitles, 200)
@@ -261,12 +274,16 @@ service cloud.firestore {
           && isVerifiedOwner(userId)
           && incoming().keys().hasAll([
             'ownerId', 'title', 'description', 'aspectRatio', 'durationSec',
-            'status', 'isDemo', 'revision', 'activeMediaId', 'activeAudioId',
+            'status', 'isDemo', 'revision', 'jyotishTemplateId', 'jyotishSourceCitation',
+            'approvalStatus', 'approvalNote', 'approvedAt',
+            'activeMediaId', 'activeAudioId',
             'subtitles', 'edit', 'audio', 'mediaItems', 'createdAt', 'updatedAt'
           ])
           && incoming().keys().hasOnly([
             'ownerId', 'title', 'description', 'aspectRatio', 'durationSec',
-            'status', 'isDemo', 'revision', 'activeMediaId', 'activeAudioId',
+            'status', 'isDemo', 'revision', 'jyotishTemplateId', 'jyotishSourceCitation',
+            'approvalStatus', 'approvalNote', 'approvedAt',
+            'activeMediaId', 'activeAudioId',
             'subtitles', 'edit', 'audio', 'mediaItems', 'createdAt', 'updatedAt'
           ])
           && isValidProject(incoming(), userId)
@@ -285,7 +302,9 @@ service cloud.firestore {
             // Action: Save studio edits, subtitles, media metadata, or details
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'aspectRatio', 'durationSec', 'status',
-              'isDemo', 'revision', 'activeMediaId', 'activeAudioId',
+              'isDemo', 'revision', 'jyotishTemplateId', 'jyotishSourceCitation',
+              'approvalStatus', 'approvalNote', 'approvedAt',
+              'activeMediaId', 'activeAudioId',
               'subtitles', 'edit', 'audio', 'mediaItems', 'updatedAt'
             ])
             ||
