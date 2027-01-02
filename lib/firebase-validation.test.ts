@@ -192,6 +192,17 @@ test('firebase-validation: jyotish template/approval fields sanitize fail-closed
   assert.equal(pending.approvalStatus, 'draft');
   assert.equal(pending.approvedAt, '');
 
+  // अपर्याप्त स्रोत पर pending/approved → draft (अनुमोदन अपरिवर्तनीयता)।
+  const shortSource = sanitizeProjectPayload('user_1', {
+    ...starter,
+    jyotishTemplateId: 'dainik-panchang',
+    jyotishSourceCitation: 'पंचांग',
+    approvalStatus: 'approved',
+    approvedAt: '2027-01-01T10:00:00.000Z',
+  });
+  assert.equal(shortSource.approvalStatus, 'draft');
+  assert.equal(shortSource.approvedAt, '');
+
   // सामान्य (बिना template) project पर jyotish क्षेत्र खाली रहते हैं।
   const generic = sanitizeProjectPayload('user_1', starter);
   assert.equal(generic.jyotishTemplateId, '');

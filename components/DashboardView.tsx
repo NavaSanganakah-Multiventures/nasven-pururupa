@@ -23,6 +23,7 @@ import { t } from '@/lib/i18n';
 import {
   JYOTISH_TEMPLATES,
   getJyotishTemplate,
+  hasValidJyotishSource,
   type JyotishApprovalStatus,
   type JyotishTemplateId,
 } from '@/lib/jyotish-templates';
@@ -556,6 +557,7 @@ export function DashboardView({
               const status: JyotishApprovalStatus = project.approvalStatus ?? 'draft';
               const meta = approvalStatusMeta[status];
               const template = project.jyotishTemplateId ? getJyotishTemplate(project.jyotishTemplateId) : null;
+              const sourceValid = hasValidJyotishSource(project.jyotishSourceCitation);
               return (
                 <div
                   key={project.id}
@@ -595,6 +597,13 @@ export function DashboardView({
                       {project.approvalNote}
                     </p>
                   )}
+                  {!sourceValid && (
+                    <p role="alert" className="text-[11px] leading-relaxed text-red-700 dark:text-red-400">
+                      {locale === 'hi'
+                        ? 'शास्त्रीय स्रोत आवश्यक है (कम से कम 12 अक्षर) — Studio के ज्योतिष tab में दें।'
+                        : 'A classical source (12+ characters) is required — add it in the Studio Jyotish tab.'}
+                    </p>
+                  )}
                   <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
                     <button
                       type="button"
@@ -606,8 +615,9 @@ export function DashboardView({
                     {onSetProjectApproval && (status === 'draft' || status === 'rejected') && (
                       <button
                         type="button"
+                        disabled={!sourceValid}
                         onClick={() => onSetProjectApproval(project.id, 'pending_approval')}
-                        className="rounded-md bg-amber-500 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-amber-600"
+                        className="rounded-md bg-amber-700 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-amber-800 disabled:opacity-50"
                       >
                         {locale === 'hi' ? 'अनुमोदन हेतु भेजें' : 'Send for approval'}
                       </button>
@@ -616,8 +626,9 @@ export function DashboardView({
                       <>
                         <button
                           type="button"
+                          disabled={!sourceValid}
                           onClick={() => onSetProjectApproval(project.id, 'approved')}
-                          className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-emerald-700"
+                          className="rounded-md bg-emerald-700 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
                         >
                           {locale === 'hi' ? 'स्वीकृत करें' : 'Approve'}
                         </button>

@@ -9,7 +9,11 @@ import type {
   ThemeMode,
   UserPreferences,
 } from './types';
-import { isJyotishApprovalStatus, isJyotishTemplateId } from './jyotish-templates';
+import {
+  hasValidJyotishSource,
+  isJyotishApprovalStatus,
+  isJyotishTemplateId,
+} from './jyotish-templates';
 
 // Constants synchronized verbatim with firebase-blueprint.json and firestore.rules
 export const BP_LIMITS = {
@@ -317,11 +321,18 @@ export function sanitizeProjectPayload(uid: string, project: Project): Sanitized
       ? safeProject.jyotishTemplateId
       : '';
   const jyotishSourceCitation = clampString(safeProject.jyotishSourceCitation, 500);
-  const approvalStatus = jyotishTemplateId
+  const requestedApprovalStatus = jyotishTemplateId
     ? isJyotishApprovalStatus(safeProject.approvalStatus)
       ? safeProject.approvalStatus
       : 'draft'
     : '';
+  // अपरिवर्तनीयता: pending/approved तभी जब वैध शास्त्रीय स्रोत दर्ज हो;
+  // अन्यथा सुरक्षित रूप से draft पर गिरें (rules भी यही लागू करती हैं)।
+  const approvalStatus =
+    (requestedApprovalStatus === 'pending_approval' || requestedApprovalStatus === 'approved') &&
+    !hasValidJyotishSource(jyotishSourceCitation)
+      ? 'draft'
+      : requestedApprovalStatus;
   const approvedAt =
     approvalStatus === 'approved' && typeof safeProject.approvedAt === 'string'
       ? clampString(safeProject.approvedAt, 64)

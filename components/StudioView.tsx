@@ -32,6 +32,7 @@ import {
 } from '@/lib/history';
 import { t } from '@/lib/i18n';
 import {
+  JYOTISH_APPROVAL_LABELS_EN,
   JYOTISH_APPROVAL_LABELS_HI,
   JYOTISH_TEMPLATES,
   getJyotishTemplate,
@@ -134,22 +135,27 @@ export function StudioView({
     jyotishTemplateDraft !== (project.jyotishTemplateId ?? '') ||
     jyotishSourceDraft.trim() !== (project.jyotishSourceCitation ?? '') ||
     jyotishNoteDraft.trim() !== (project.approvalNote ?? '');
+  // ज्योतिष project का निर्यात केवल स्वीकृत स्थिति में (design §4.4/4.5)।
+  const jyotishExportBlocked = Boolean(project.jyotishTemplateId) && currentApprovalStatus !== 'approved';
 
   const handleSaveJyotishDetails = () => {
     const template = jyotishTemplateDraft ? getJyotishTemplate(jyotishTemplateDraft) : null;
     const templateChanged = (template?.id ?? '') !== (project.jyotishTemplateId ?? '');
+    const sourceChanged = jyotishSourceDraft.trim() !== (project.jyotishSourceCitation ?? '');
+    // Template या स्रोत बदलने पर पुरानी स्वीकृति मान्य नहीं रहती — draft पर लौटें।
+    const approvalReset = templateChanged || sourceChanged;
     onUpdateProject({
       ...project,
       jyotishTemplateId: template ? template.id : undefined,
       jyotishSourceCitation: jyotishSourceDraft.trim() ? jyotishSourceDraft.trim() : undefined,
       approvalNote: jyotishNoteDraft.trim() ? jyotishNoteDraft.trim() : undefined,
       approvalStatus: template
-        ? templateChanged
+        ? approvalReset
           ? 'draft'
           : (project.approvalStatus ?? 'draft')
         : undefined,
       approvedAt:
-        template && !templateChanged && project.approvalStatus === 'approved'
+        template && !approvalReset && project.approvalStatus === 'approved'
           ? (project.approvedAt ?? null)
           : null,
     });
@@ -166,7 +172,7 @@ export function StudioView({
     onNotify(
       locale === 'hi'
         ? `अनुमोदन स्थिति: ${JYOTISH_APPROVAL_LABELS_HI[status]}`
-        : `Approval status: ${status.replace('_', ' ')}`
+        : `Approval status: ${JYOTISH_APPROVAL_LABELS_EN[status]}`
     );
   };
 
@@ -1269,22 +1275,29 @@ export function StudioView({
                   ? 'PNG, SRT, WebVTT और प्रोजेक्ट JSON निर्यात सत्यापित हैं। पूर्ण मल्टी-ट्रैक MP4 सर्वर रेंडरिंग Phase 3 के लिए स्वीकृति-आधीन है।'
                   : 'PNG, SRT, WebVTT, and project JSON exports are verified locally. Multi-track MP4 rendering requires Phase 3 worker approval.'}
               </p>
-              <button type="button" onClick={handleExportPng} className="w-full inline-flex items-center justify-between rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-3.5 py-2.5 text-xs font-medium text-white dark:text-slate-950">
+              {jyotishExportBlocked && (
+                <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+                  {locale === 'hi'
+                    ? 'ज्योतिष प्रोजेक्ट का निर्यात केवल स्वीकृत स्थिति में होगा — ज्योतिष tab में अनुमोदन पूरा करें।'
+                    : 'Jyotish project export requires approved status — complete approval in the Jyotish tab.'}
+                </p>
+              )}
+              <button type="button" disabled={jyotishExportBlocked} onClick={handleExportPng} className="w-full inline-flex items-center justify-between rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-3.5 py-2.5 text-xs font-medium text-white dark:text-slate-950 disabled:opacity-50">
                 <span className="inline-flex items-center gap-2">
                   <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
                   {locale === 'hi' ? 'फ़्रेम डाउनलोड करें (PNG)' : 'Download Frame (PNG)'}
                 </span>
                 <span className="font-mono text-[11px] opacity-80">{project.edit.outputWidth}px</span>
               </button>
-              <button type="button" onClick={() => handleExportSubtitle('srt')} className="w-full inline-flex items-center justify-between rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+              <button type="button" disabled={jyotishExportBlocked} onClick={() => handleExportSubtitle('srt')} className="w-full inline-flex items-center justify-between rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50">
                 <span>{locale === 'hi' ? 'सबटाइटल डाउनलोड (SRT)' : 'Download Subtitles (SRT)'}</span>
                 <span className="font-mono text-[11px] text-slate-500">{project.subtitles.length}</span>
               </button>
-              <button type="button" onClick={() => handleExportSubtitle('vtt')} className="w-full inline-flex items-center justify-between rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+              <button type="button" disabled={jyotishExportBlocked} onClick={() => handleExportSubtitle('vtt')} className="w-full inline-flex items-center justify-between rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50">
                 <span>{locale === 'hi' ? 'सबटाइटल डाउनलोड (WebVTT)' : 'Download Subtitles (WebVTT)'}</span>
                 <span className="font-mono text-[11px] text-slate-500">.vtt</span>
               </button>
-              <button type="button" onClick={handleExportProjectJson} className="w-full inline-flex items-center justify-between rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+              <button type="button" disabled={jyotishExportBlocked} onClick={handleExportProjectJson} className="w-full inline-flex items-center justify-between rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50">
                 <span>{locale === 'hi' ? 'प्रोजेक्ट बैकअप (JSON)' : 'Project Backup (JSON)'}</span>
                 <span className="font-mono text-[11px] text-slate-500">.json</span>
               </button>
@@ -1348,7 +1361,9 @@ export function StudioView({
                 <p>
                   <strong>{locale === 'hi' ? 'वर्तमान स्थिति:' : 'Current status:'}</strong>{' '}
                   {project.jyotishTemplateId
-                    ? JYOTISH_APPROVAL_LABELS_HI[currentApprovalStatus]
+                    ? (locale === 'hi'
+                        ? JYOTISH_APPROVAL_LABELS_HI[currentApprovalStatus]
+                        : JYOTISH_APPROVAL_LABELS_EN[currentApprovalStatus])
                     : locale === 'hi'
                       ? 'टेम्पलेट सहेजने पर ड्राफ़्ट बनेगा'
                       : 'Saving a template creates a draft'}
@@ -1409,31 +1424,40 @@ export function StudioView({
                         type="button"
                         disabled={!hasValidJyotishSource(jyotishSourceDraft) || jyotishDetailsDirty}
                         onClick={() => handleSetApproval('pending_approval')}
-                        className="w-full rounded-lg bg-amber-500 px-3.5 py-2.5 text-xs font-medium text-white hover:bg-amber-600 disabled:opacity-50"
+                        className="w-full rounded-lg bg-amber-700 px-3.5 py-2.5 text-xs font-medium text-white hover:bg-amber-800 disabled:opacity-50"
                       >
                         {locale === 'hi' ? 'अनुमोदन हेतु भेजें' : 'Send for approval'}
                       </button>
                     </>
                   )}
                   {currentApprovalStatus === 'pending_approval' && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={jyotishDetailsDirty}
-                        onClick={() => handleSetApproval('approved')}
-                        className="rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-                      >
-                        {locale === 'hi' ? 'स्वीकृत करें' : 'Approve'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={jyotishDetailsDirty}
-                        onClick={() => handleSetApproval('rejected')}
-                        className="rounded-lg border border-red-500/50 px-3 py-2.5 text-xs font-medium text-red-700 dark:text-red-300 disabled:opacity-50"
-                      >
-                        {locale === 'hi' ? 'सुधार हेतु लौटाएँ' : 'Return for fixes'}
-                      </button>
-                    </div>
+                    <>
+                      {!hasValidJyotishSource(project.jyotishSourceCitation) && (
+                        <p role="alert" className="text-[11px] leading-relaxed text-red-700 dark:text-red-400">
+                          {locale === 'hi'
+                            ? 'सहेजा गया शास्त्रीय स्रोत अपर्याप्त है — स्वीकृति से पहले स्रोत सुधारकर सहेजें।'
+                            : 'The saved classical source is insufficient — fix and save it before approving.'}
+                        </p>
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={jyotishDetailsDirty || !hasValidJyotishSource(project.jyotishSourceCitation)}
+                          onClick={() => handleSetApproval('approved')}
+                          className="rounded-lg bg-emerald-700 px-3 py-2.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          {locale === 'hi' ? 'स्वीकृत करें' : 'Approve'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={jyotishDetailsDirty}
+                          onClick={() => handleSetApproval('rejected')}
+                          className="rounded-lg border border-red-500/50 px-3 py-2.5 text-xs font-medium text-red-700 dark:text-red-300 disabled:opacity-50"
+                        >
+                          {locale === 'hi' ? 'सुधार हेतु लौटाएँ' : 'Return for fixes'}
+                        </button>
+                      </div>
+                    </>
                   )}
                   {currentApprovalStatus === 'approved' && (
                     <button

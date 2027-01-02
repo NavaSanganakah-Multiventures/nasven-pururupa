@@ -41,6 +41,13 @@ export const JYOTISH_APPROVAL_LABELS_HI: Record<JyotishApprovalStatus, string> =
   rejected: 'सुधार हेतु लौटाया गया',
 };
 
+export const JYOTISH_APPROVAL_LABELS_EN: Record<JyotishApprovalStatus, string> = {
+  draft: 'Draft',
+  pending_approval: 'Pending approval',
+  approved: 'Approved',
+  rejected: 'Returned for fixes',
+};
+
 export interface JyotishTemplate {
   id: JyotishTemplateId;
   titleHi: string;
