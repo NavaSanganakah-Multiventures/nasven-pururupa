@@ -9,6 +9,7 @@ import type {
   ThemeMode,
   UserPreferences,
 } from './types';
+import { isJyotishApprovalStatus, isJyotishTemplateId } from './jyotish-templates';
 
 // Constants synchronized verbatim with firebase-blueprint.json and firestore.rules
 export const BP_LIMITS = {
@@ -180,6 +181,11 @@ export interface SanitizedProjectData {
   status: 'draft' | 'archived';
   isDemo: boolean;
   revision: number;
+  jyotishTemplateId: string;
+  jyotishSourceCitation: string;
+  approvalStatus: string;
+  approvalNote: string;
+  approvedAt: string;
   activeMediaId: string;
   activeAudioId: string;
   subtitles: SubtitleCue[];
@@ -304,6 +310,23 @@ export function sanitizeProjectPayload(uid: string, project: Project): Sanitized
     voiceBoost: Boolean(rawAudio?.voiceBoost),
   };
 
+  // ज्योतिष studio क्षेत्र: अमान्य template id खाली हो जाता है;
+  // template हो तो अनुमोदन स्थिति डिफ़ॉल्ट `draft`, वरना खाली।
+  const jyotishTemplateId =
+    typeof safeProject.jyotishTemplateId === 'string' && isJyotishTemplateId(safeProject.jyotishTemplateId)
+      ? safeProject.jyotishTemplateId
+      : '';
+  const jyotishSourceCitation = clampString(safeProject.jyotishSourceCitation, 500);
+  const approvalStatus = jyotishTemplateId
+    ? isJyotishApprovalStatus(safeProject.approvalStatus)
+      ? safeProject.approvalStatus
+      : 'draft'
+    : '';
+  const approvedAt =
+    approvalStatus === 'approved' && typeof safeProject.approvedAt === 'string'
+      ? clampString(safeProject.approvedAt, 64)
+      : '';
+
   return {
     ownerId: uid,
     title,
@@ -313,6 +336,11 @@ export function sanitizeProjectPayload(uid: string, project: Project): Sanitized
     status,
     isDemo: false,
     revision: Math.max(1, Math.round(clampNumber(safeProject.revision ?? 1, 1, 1000000, 1))),
+    jyotishTemplateId,
+    jyotishSourceCitation,
+    approvalStatus,
+    approvalNote: clampString(safeProject.approvalNote, 500),
+    approvedAt,
     activeMediaId: clampString(safeProject.activeMediaId, BP_LIMITS.ID_MAX),
     activeAudioId: clampString(safeProject.activeAudioId, BP_LIMITS.ID_MAX),
     subtitles,

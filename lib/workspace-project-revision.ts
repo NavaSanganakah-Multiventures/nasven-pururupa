@@ -12,6 +12,11 @@ const CONTENT_FIELDS: Record<Exclude<keyof SanitizedProjectData, 'revision'>, tr
   durationSec: true,
   status: true,
   isDemo: true,
+  jyotishTemplateId: true,
+  jyotishSourceCitation: true,
+  approvalStatus: true,
+  approvalNote: true,
+  approvedAt: true,
   activeMediaId: true,
   activeAudioId: true,
   subtitles: true,
@@ -37,7 +42,18 @@ export function decideWorkspaceProjectWrite(
   const currentRevision =
     typeof storedRevision === 'number' && Number.isFinite(storedRevision) ? storedRevision : 0;
   if (incoming.revision > currentRevision) return 'update';
-  if (fields.every((key) => isDeepStrictEqual(existing[key], incoming[key]))) {
+  if (
+    fields.every((key) => {
+      const existingValue = existing[key];
+      const incomingValue = incoming[key];
+      // Legacy docs (slice-3 से पहले) में नए ज्योतिष क्षेत्र अनुपस्थित हो सकते
+      // हैं; अनुपस्थित ≡ खाली string मानकर झूठा conflict न बनाएं।
+      return (
+        isDeepStrictEqual(existingValue, incomingValue) ||
+        (existingValue === undefined && incomingValue === '')
+      );
+    })
+  ) {
     return 'unchanged';
   }
   return 'conflict';

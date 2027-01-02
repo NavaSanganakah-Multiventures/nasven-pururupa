@@ -23,6 +23,12 @@ AI Tools → सहायता → **ज्योतिष स्क्रि�
 4. परिणाम **ड्राफ़्ट** होता है — UI में दावा-सीमा और "संस्थापक अनुमोदन
    के बिना प्रकाशित न करें" सूचना दिखती है। Social publishing
    जानबूझकर नहीं है।
+5. **Project persistence + अनुमोदन (slice-3):** Dashboard hub से template
+   के साथ प्रोजेक्ट बन सकता है; Studio के ज्योतिष tab में template,
+   स्रोत और टिप्पणी सहेजी जाती है, और स्थिति
+   draft → pending_approval → approved/rejected आगे बढ़ती है।
+   Dashboard की अनुमोदन कतार वही स्थिति दिखाती है। स्रोत कम से कम
+   12 अक्षरों के बिना "अनुमोदन हेतु भेजें" अक्षम रहता है।
 
 हर टेम्पलेट में `sourceRequirementHi`, `claimBoundaryHi`, अनुभाग,
 अवधि-सीमा, hashtags और `approvalStatus: 'draft'` दर्ज है

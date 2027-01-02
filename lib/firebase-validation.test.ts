@@ -152,6 +152,53 @@ test('firebase-validation: sanitizes media docs and jobs cleanly', () => {
   assert.ok(sanitizedJob.idempotencyKey.length >= BP_LIMITS.JOB_IDEM_MIN);
 });
 
+test('firebase-validation: jyotish template/approval fields sanitize fail-closed', () => {
+  const starter = createStarterProjects()[0];
+
+  const valid = sanitizeProjectPayload('user_1', {
+    ...starter,
+    jyotishTemplateId: 'dainik-panchang',
+    jyotishSourceCitation: '14 जनवरी 2027, वाराणसी पंचांग स्रोत',
+    approvalStatus: 'approved',
+    approvalNote: 'स्रोत सत्यापित किया गया।',
+    approvedAt: '2027-01-01T10:00:00.000Z',
+  });
+  assert.equal(valid.jyotishTemplateId, 'dainik-panchang');
+  assert.equal(valid.jyotishSourceCitation, '14 जनवरी 2027, वाराणसी पंचांग स्रोत');
+  assert.equal(valid.approvalStatus, 'approved');
+  assert.equal(valid.approvalNote, 'स्रोत सत्यापित किया गया।');
+  assert.equal(valid.approvedAt, '2027-01-01T10:00:00.000Z');
+
+  // अमान्य template id → खाली; approval fields भी खाली हो जाती हैं।
+  const bogus = sanitizeProjectPayload('user_1', {
+    ...starter,
+    jyotishTemplateId: 'kundli-2027' as unknown as typeof starter.jyotishTemplateId,
+    jyotishSourceCitation: 'क'.repeat(700),
+    approvalStatus: 'approved',
+    approvedAt: '2027-01-01T10:00:00.000Z',
+  });
+  assert.equal(bogus.jyotishTemplateId, '');
+  assert.equal(bogus.approvalStatus, '');
+  assert.equal(bogus.approvedAt, '');
+  assert.equal(bogus.jyotishSourceCitation.length, 500);
+
+  // वैध template + अमान्य approval → draft; pending पर approvedAt नहीं रहता।
+  const pending = sanitizeProjectPayload('user_1', {
+    ...starter,
+    jyotishTemplateId: 'grah-bhava-shiksha',
+    approvalStatus: 'bogus-status' as unknown as NonNullable<typeof starter.approvalStatus>,
+    approvedAt: '2027-01-01T10:00:00.000Z',
+  });
+  assert.equal(pending.approvalStatus, 'draft');
+  assert.equal(pending.approvedAt, '');
+
+  // सामान्य (बिना template) project पर jyotish क्षेत्र खाली रहते हैं।
+  const generic = sanitizeProjectPayload('user_1', starter);
+  assert.equal(generic.jyotishTemplateId, '');
+  assert.equal(generic.approvalStatus, '');
+  assert.equal(generic.jyotishSourceCitation, '');
+});
+
 test('storage-adapter & validation: never auto-seeds demo projects and clamps trim range', () => {
   const adapter = new LocalBrowserAdapter();
   assert.deepEqual(adapter.loadProjects(), []);

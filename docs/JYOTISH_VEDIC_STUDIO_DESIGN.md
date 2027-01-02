@@ -1,7 +1,8 @@
 # वैदिक ज्योतिष Studio — Product Design
 
 > स्थिति: संस्थापक दिशा के अनुसार design; slice-1 (templates + paid assist,
-> PR #32) और slice-2 (Chat ज्योतिष skills + Dashboard hub, यह PR) लागू।
+> PR #32), slice-2 (Chat ज्योतिष skills + Dashboard hub, PR #33) और
+> slice-3 (project templateId persistence + Approval Queue v1) लागू।
 > संबंधित: `docs/JYOTISH_CONTENT_ENGINE.md` (templates, paid gate, ops checklist),
 > GitHub Issue #31।
 
@@ -82,7 +83,11 @@ Login (NASVEN OIDC, paid gate server-side)
   स्रोत इनपुट, परिणाम के नीचे amber दावा-सीमा सूचना
   (`role="status"` सहित)।
 
-### 4.4 Approval Queue (भविष्य की screen spec)
+### 4.4 Approval Queue (v1 लागू — Dashboard कतार + Studio panel)
+
+Slice-3 में Dashboard पर अनुमोदन कतार (केवल ज्योतिष projects, लंबित पहले)
+और Studio के ज्योतिष tab में template/स्रोत/टिप्पणी/स्थिति नियंत्रण लागू है।
+MP4 preview render के बाद जुड़ेगा।
 
 - कार्ड प्रति ड्राफ़्ट: template, स्रोत उद्धरण, script preview,
   दावा-सीमा, mp4 preview (render के बाद), [स्वीकृत करें] [सुधार हेतु लौटाएँ]।
@@ -122,9 +127,12 @@ Login (NASVEN OIDC, paid gate server-side)
 
 योजनाबद्ध (Firestore नियम/structure/blueprint sync सहित एक साथ):
 
-- Project पर `jyotishTemplateId` (सुविधा: hub से बना project पहचान) —
-  इसके लिए `firestore.rules` key-allowlist, `firebase-blueprint.json`,
-  `database/firestore.structure.json` और sanitizer चारों एक साथ बदलने होंगे।
+- ✅ Project पर `jyotishTemplateId` + `jyotishSourceCitation` +
+  `approvalStatus`/`approvalNote`/`approvedAt` (slice-3 लागू) —
+  sanitizer, `firestore.rules`, `firebase-blueprint.json`,
+  `database/firestore.structure.json`, repository और sync route —
+  सभी एक साथ sync; अमान्य template id खाली हो जाता है, template हो
+  तो स्थिति डिफ़ॉल्ट `draft`, `approvedAt` केवल स्वीकृत स्थिति में।
 - Approval record: project/template, source, status, reviewer, निर्णय-टिप्पणी, समय।
 - Render job: owner, kind, input/output path, idempotency key, attempt,
   heartbeat, cost reservation, error code (Issue #31 P1)।
@@ -141,7 +149,7 @@ Login (NASVEN OIDC, paid gate server-side)
 
 1. ✅ Templates + स्रोत/दावा-सीमा + paid assist + gate (PR #32)
 2. ✅ यह design + Chat ज्योतिष skills + Dashboard hub
-3. ⏳ Project में templateId persistence + Approval Queue (draft→approved)
+3. ✅ Project templateId persistence + Approval Queue v1 (draft→pending→approved/rejected)
 4. ⏳ Cloud Storage media + durable MP4 render (Cloud Tasks + FFmpeg)
 5. ⏳ Caption/hashtag export package + nasven-system brief/wallet अनुबंध
 6. ⏳ Paid beta launch: pricing page, beta allowlist ops, live सत्यापन

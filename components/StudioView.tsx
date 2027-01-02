@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   Check,
   Crop,
   Download,
@@ -30,6 +31,13 @@ import {
   undoHistory,
 } from '@/lib/history';
 import { t } from '@/lib/i18n';
+import {
+  JYOTISH_APPROVAL_LABELS_HI,
+  JYOTISH_TEMPLATES,
+  getJyotishTemplate,
+  hasValidJyotishSource,
+  type JyotishApprovalStatus,
+} from '@/lib/jyotish-templates';
 import {
   clampTrimRange,
   computeCropRect,
@@ -108,11 +116,59 @@ export function StudioView({
   onNotify,
   onRecordExportJob,
 }: StudioViewProps) {
-  const [inspectorTab, setInspectorTab] = useState<'frame' | 'audio' | 'subtitles' | 'export'>('frame');
+  const [inspectorTab, setInspectorTab] = useState<'frame' | 'audio' | 'subtitles' | 'jyotish' | 'export'>('frame');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(project.edit.trimStartSec);
   const [newCueText, setNewCueText] = useState('');
   const [uploadError, setUploadError] = useState('');
+
+  // ज्योतिष panel स्थानीय ड्राफ़्ट (सहेजने पर project update होगा)
+  const [jyotishTemplateDraft, setJyotishTemplateDraft] = useState(project.jyotishTemplateId ?? '');
+  const [jyotishSourceDraft, setJyotishSourceDraft] = useState(project.jyotishSourceCitation ?? '');
+  const [jyotishNoteDraft, setJyotishNoteDraft] = useState(project.approvalNote ?? '');
+  const selectedJyotishTemplate = jyotishTemplateDraft ? getJyotishTemplate(jyotishTemplateDraft) : null;
+  const currentApprovalStatus: JyotishApprovalStatus = project.approvalStatus ?? 'draft';
+  // सहेजे हुए विवरण से स्थानीय ड्राफ़्ट अलग हो तो अनुमोदन क्रियाएँ रोकें —
+  // पहले "सहेजें" दबाकर स्रोत/टिप्पणी स्थायी करें, फिर स्थिति बदलें।
+  const jyotishDetailsDirty =
+    jyotishTemplateDraft !== (project.jyotishTemplateId ?? '') ||
+    jyotishSourceDraft.trim() !== (project.jyotishSourceCitation ?? '') ||
+    jyotishNoteDraft.trim() !== (project.approvalNote ?? '');
+
+  const handleSaveJyotishDetails = () => {
+    const template = jyotishTemplateDraft ? getJyotishTemplate(jyotishTemplateDraft) : null;
+    const templateChanged = (template?.id ?? '') !== (project.jyotishTemplateId ?? '');
+    onUpdateProject({
+      ...project,
+      jyotishTemplateId: template ? template.id : undefined,
+      jyotishSourceCitation: jyotishSourceDraft.trim() ? jyotishSourceDraft.trim() : undefined,
+      approvalNote: jyotishNoteDraft.trim() ? jyotishNoteDraft.trim() : undefined,
+      approvalStatus: template
+        ? templateChanged
+          ? 'draft'
+          : (project.approvalStatus ?? 'draft')
+        : undefined,
+      approvedAt:
+        template && !templateChanged && project.approvalStatus === 'approved'
+          ? (project.approvedAt ?? null)
+          : null,
+    });
+    onNotify(locale === 'hi' ? 'ज्योतिष विवरण सहेजा गया।' : 'Jyotish details saved.');
+  };
+
+  const handleSetApproval = (status: JyotishApprovalStatus) => {
+    onUpdateProject({
+      ...project,
+      approvalStatus: status,
+      approvalNote: jyotishNoteDraft.trim() ? jyotishNoteDraft.trim() : undefined,
+      approvedAt: status === 'approved' ? new Date().toISOString() : null,
+    });
+    onNotify(
+      locale === 'hi'
+        ? `अनुमोदन स्थिति: ${JYOTISH_APPROVAL_LABELS_HI[status]}`
+        : `Approval status: ${status.replace('_', ' ')}`
+    );
+  };
 
   // Undo/Redo history for edit/audio/subtitles snapshots
   const [history, setHistory] = useState(() =>
@@ -994,11 +1050,12 @@ export function StudioView({
 
         {/* Right Inspector Panel */}
         <aside className="lg:col-span-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
-          <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg">
+          <div className="grid grid-cols-5 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg">
             {[
               { id: 'frame', label: locale === 'hi' ? 'रूप' : 'Frame', icon: Crop },
               { id: 'audio', label: locale === 'hi' ? 'ऑडियो' : 'Audio', icon: Volume2 },
               { id: 'subtitles', label: locale === 'hi' ? 'कैप्शन' : 'Text', icon: Subtitles },
+              { id: 'jyotish', label: locale === 'hi' ? 'ज्योतिष' : 'Jyotish', icon: BookOpen },
               { id: 'export', label: locale === 'hi' ? 'निर्यात' : 'Export', icon: Download },
             ].map((item) => {
               const Icon = item.icon;
@@ -1231,6 +1288,170 @@ export function StudioView({
                 <span>{locale === 'hi' ? 'प्रोजेक्ट बैकअप (JSON)' : 'Project Backup (JSON)'}</span>
                 <span className="font-mono text-[11px] text-slate-500">.json</span>
               </button>
+            </div>
+          )}
+
+          {inspectorTab === 'jyotish' && (
+            <div className="space-y-4">
+              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                {locale === 'hi'
+                  ? 'इस प्रोजेक्ट को ज्योतिष टेम्पलेट से जोड़ें, शास्त्रीय स्रोत दें और अनुमोदन प्रक्रिया आगे बढ़ाएँ। स्वीकृत स्थिति के बिना export/publish package तैयार नहीं होगा (render अगले चरण में)।'
+                  : 'Attach a Jyotish template to this project, cite the classical source, and move the approval workflow forward. No export/publish package without approved status (render comes in a later phase).'}
+              </p>
+
+              <div>
+                <label htmlFor="studio-jyotish-template" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  {locale === 'hi' ? 'ज्योतिष टेम्पलेट' : 'Jyotish template'}
+                </label>
+                <select
+                  id="studio-jyotish-template"
+                  value={jyotishTemplateDraft}
+                  onChange={(e) => setJyotishTemplateDraft(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
+                >
+                  <option value="">{locale === 'hi' ? 'कोई टेम्पलेट नहीं (सामान्य प्रोजेक्ट)' : 'No template (generic project)'}</option>
+                  {JYOTISH_TEMPLATES.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {locale === 'hi' ? template.titleHi : template.titleEn} — {template.durationSec.min}–{template.durationSec.max}s
+                    </option>
+                  ))}
+                </select>
+                {selectedJyotishTemplate && (
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {selectedJyotishTemplate.purposeHi}{' '}
+                    {locale === 'hi'
+                      ? selectedJyotishTemplate.sourceRequirementHi
+                      : selectedJyotishTemplate.sourceRequirementEn}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="studio-jyotish-source" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  {locale === 'hi' ? 'शास्त्रीय स्रोत' : 'Classical source'}
+                </label>
+                <input
+                  id="studio-jyotish-source"
+                  type="text"
+                  value={jyotishSourceDraft}
+                  onChange={(e) => setJyotishSourceDraft(e.target.value)}
+                  maxLength={500}
+                  placeholder={locale === 'hi' ? 'जैसे: बृहत् पाराशर होरा शास्त्र, अध्याय 6, श्लोक 12' : 'e.g. Brihat Parashara Hora Shastra, ch. 6, verse 12'}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
+                />
+              </div>
+
+              <div
+                role="status"
+                className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300"
+              >
+                <p>
+                  <strong>{locale === 'hi' ? 'वर्तमान स्थिति:' : 'Current status:'}</strong>{' '}
+                  {project.jyotishTemplateId
+                    ? JYOTISH_APPROVAL_LABELS_HI[currentApprovalStatus]
+                    : locale === 'hi'
+                      ? 'टेम्पलेट सहेजने पर ड्राफ़्ट बनेगा'
+                      : 'Saving a template creates a draft'}
+                </p>
+                {project.jyotishTemplateId && currentApprovalStatus === 'approved' && project.approvedAt && (
+                  <p>{locale === 'hi' ? 'स्वीकृत:' : 'Approved:'} {project.approvedAt.slice(0, 10)}</p>
+                )}
+                {selectedJyotishTemplate && (
+                  <p className="mt-1">
+                    {locale === 'hi' ? 'दावा-सीमा:' : 'Claim boundary:'}{' '}
+                    {locale === 'hi' ? selectedJyotishTemplate.claimBoundaryHi : selectedJyotishTemplate.claimBoundaryEn}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="studio-jyotish-note" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  {locale === 'hi' ? 'अनुमोदन टिप्पणी' : 'Approval note'}
+                </label>
+                <textarea
+                  id="studio-jyotish-note"
+                  rows={2}
+                  value={jyotishNoteDraft}
+                  onChange={(e) => setJyotishNoteDraft(e.target.value)}
+                  maxLength={500}
+                  placeholder={locale === 'hi' ? 'निर्णय का कारण या सुधार निर्देश…' : 'Reason or fix notes…'}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#1e3a5f] dark:focus-visible:outline-sky-400"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSaveJyotishDetails}
+                className="w-full rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-3.5 py-2.5 text-xs font-medium text-white dark:text-slate-950 hover:bg-[#162c49] dark:hover:bg-sky-400"
+              >
+                {locale === 'hi' ? 'टेम्पलेट व विवरण सहेजें' : 'Save template & details'}
+              </button>
+
+              {selectedJyotishTemplate && (
+                <div className="space-y-2">
+                  {jyotishDetailsDirty && (
+                    <p role="alert" className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
+                      {locale === 'hi'
+                        ? 'बदलाव सहेजे नहीं गए हैं — पहले "टेम्पलेट व विवरण सहेजें" दबाएँ, फिर अनुमोदन आगे बढ़ाएँ।'
+                        : 'Unsaved changes — save template & details first, then move approval forward.'}
+                    </p>
+                  )}
+                  {(currentApprovalStatus === 'draft' || currentApprovalStatus === 'rejected') && (
+                    <>
+                      {!hasValidJyotishSource(jyotishSourceDraft) && (
+                        <p role="alert" className="text-[11px] leading-relaxed text-red-700 dark:text-red-400">
+                          {locale === 'hi'
+                            ? 'अनुमोदन हेतु भेजने से पहले कम से कम 12 अक्षरों का शास्त्रीय स्रोत दें और विवरण सहेजें।'
+                            : 'Add a classical source of at least 12 characters and save details before sending for approval.'}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!hasValidJyotishSource(jyotishSourceDraft) || jyotishDetailsDirty}
+                        onClick={() => handleSetApproval('pending_approval')}
+                        className="w-full rounded-lg bg-amber-500 px-3.5 py-2.5 text-xs font-medium text-white hover:bg-amber-600 disabled:opacity-50"
+                      >
+                        {locale === 'hi' ? 'अनुमोदन हेतु भेजें' : 'Send for approval'}
+                      </button>
+                    </>
+                  )}
+                  {currentApprovalStatus === 'pending_approval' && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={jyotishDetailsDirty}
+                        onClick={() => handleSetApproval('approved')}
+                        className="rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        {locale === 'hi' ? 'स्वीकृत करें' : 'Approve'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={jyotishDetailsDirty}
+                        onClick={() => handleSetApproval('rejected')}
+                        className="rounded-lg border border-red-500/50 px-3 py-2.5 text-xs font-medium text-red-700 dark:text-red-300 disabled:opacity-50"
+                      >
+                        {locale === 'hi' ? 'सुधार हेतु लौटाएँ' : 'Return for fixes'}
+                      </button>
+                    </div>
+                  )}
+                  {currentApprovalStatus === 'approved' && (
+                    <button
+                      type="button"
+                      disabled={jyotishDetailsDirty}
+                      onClick={() => handleSetApproval('draft')}
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50"
+                    >
+                      {locale === 'hi' ? 'ड्राफ़्ट पर लौटाएँ (सुधार हेतु)' : 'Back to draft (for fixes)'}
+                    </button>
+                  )}
+                  <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {locale === 'hi'
+                      ? 'वर्तमान में अनुमोदन प्रोजेक्ट-स्वामी स्वयं देता है; भूमिका-आधारित अनुमोदन (RBAC) अगले चरण में आएगा।'
+                      : 'Approval is currently given by the project owner; role-based approval (RBAC) comes in a later phase.'}
+                  </p>
+                </div>
+              )}
             </div>
           )}
         </aside>
