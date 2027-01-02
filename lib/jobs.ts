@@ -59,6 +59,9 @@ export function createJob(params: {
     idempotencyKey: params.idempotencyKey,
     provider: params.provider,
     attempts: 0,
+    outputPath: '',
+    heartbeatAt: null,
+    costReservationMs: 0,
     createdAt: now,
     updatedAt: now,
   };

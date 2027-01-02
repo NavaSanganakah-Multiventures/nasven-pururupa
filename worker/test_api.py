@@ -96,7 +96,8 @@ class TestWorkerApiDirect(unittest.TestCase):
         self.assertIn("Firebase Storage", note)
         by_id = {cap["id"]: cap for cap in body["capabilities"]}
         self.assertEqual(by_id["extract_content"]["status"], "live")
-        self.assertEqual(by_id["ffmpeg_render"]["status"], "blueprint_ready")
+        self.assertIn(by_id["ffmpeg_render"]["status"], ("live", "unavailable"))
+        self.assertEqual(by_id["ffmpeg_render"]["endpoint"], "/render/mp4")
         self.assertEqual(by_id["ai_video_generate"]["status"], "approval_required")
         self.assertEqual(by_id["voice_clone"]["status"], "approval_required")
 

@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import os
 import shutil
+import tempfile
+from pathlib import Path
 from typing import Literal, Optional
 from urllib.parse import unquote
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -29,6 +31,17 @@ from extractors import (
     MAX_DIRECT_UPLOAD_BYTES,
     MAX_STORAGE_EXTRACT_BYTES,
     extract_content,
+)
+from rendering import (
+    MAX_AUDIO_BYTES,
+    MAX_MEDIA_BYTES,
+    MAX_OUTPUT_BYTES,
+    RenderError,
+    compose_render_mp4,
+    is_audio_upload,
+    media_kind_from_mime_or_name,
+    parse_subtitle_cues,
+    suffix_for_upload,
 )
 
 app = FastAPI(
@@ -122,8 +135,10 @@ def capabilities() -> dict[str, object]:
             },
             {
                 "id": "ffmpeg_render",
-                "title": "वीडियो ट्रिम, मर्ज व रेंडर (FFmpeg)",
-                "status": "blueprint_ready",
+                "title": "9:16 MP4 रेंडर (FFmpeg)",
+                "status": "live" if shutil.which("ffmpeg") else "unavailable",
+                "endpoint": "/render/mp4",
+                "formats": ["mp4"],
             },
             {
                 "id": "ai_video_generate",
@@ -158,6 +173,116 @@ async def extract_upload(file: UploadFile = File(...)) -> dict[str, object]:
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/render/mp4")
+async def render_mp4_upload(
+    media: UploadFile = File(...),
+    audio: Optional[UploadFile] = File(default=None),
+    subtitles_json: str = Form(default="[]"),
+    title: str = Form(default=""),
+    branding_text: str = Form(default=""),
+) -> Response:
+    """Compose a 1080x1920 MP4 from uploaded media (+voiceover/subtitles).
+
+    Called only by the Next.js render route (auth + paid + approval gates
+    enforced there). Returns MP4 bytes; durable queue/storage is a later phase.
+    """
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "FFMPEG_UNAVAILABLE", "error": "वर्कर पर FFmpeg उपलब्ध नहीं है।"},
+        )
+
+    media_kind = media_kind_from_mime_or_name(media.content_type or "", media.filename or "")
+    if media_kind is None:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_MEDIA", "error": "मान्य image/video फ़ाइल अपलोड करें।"},
+        )
+    if len(title.strip()) > 120 or len(branding_text.strip()) > 120:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_RENDER_TEXT", "error": "शीर्षक/ब्रांडिंग पाठ 120 अक्षरों तक सीमित है।"},
+        )
+
+    media_data = await media.read(MAX_MEDIA_BYTES + 1)
+    if len(media_data) > MAX_MEDIA_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail={"code": "PAYLOAD_TOO_LARGE", "error": "मीडिया फ़ाइल अधिकतम 50 MiB तक सीमित है।"},
+        )
+    if not media_data:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_MEDIA", "error": "मान्य image/video फ़ाइल अपलोड करें।"},
+        )
+
+    audio_data: bytes | None = None
+    if audio is not None and (audio.filename or ""):
+        if not is_audio_upload(audio.content_type or "", audio.filename or ""):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "INVALID_AUDIO", "error": "मान्य audio फ़ाइल अपलोड करें।"},
+            )
+        audio_data = await audio.read(MAX_AUDIO_BYTES + 1)
+        if len(audio_data) > MAX_AUDIO_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail={"code": "PAYLOAD_TOO_LARGE", "error": "ऑडियो फ़ाइल अधिकतम 25 MiB तक सीमित है।"},
+            )
+        if not audio_data:
+            audio_data = None
+
+    try:
+        cues = parse_subtitle_cues(subtitles_json)
+    except RenderError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "error": exc.message},
+        ) from exc
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="pururupa-render-") as tmp:
+            tmp_path = Path(tmp)
+            media_path = tmp_path / f"input{suffix_for_upload(media.filename or '', '.dat')}"
+            media_path.write_bytes(media_data)
+            audio_path: Path | None = None
+            if audio_data:
+                audio_path = tmp_path / f"audio{suffix_for_upload(audio.filename or '', '.dat')}"
+                audio_path.write_bytes(audio_data)
+            output_path = tmp_path / "output.mp4"
+            info = await run_in_threadpool(
+                compose_render_mp4,
+                media_path=media_path,
+                media_kind=media_kind,
+                audio_path=audio_path,
+                cues=cues,
+                title=title,
+                branding_text=branding_text,
+                output_path=output_path,
+            )
+            data = output_path.read_bytes()
+    except RenderError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "error": exc.message},
+        ) from exc
+
+    if len(data) > MAX_OUTPUT_BYTES:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "RENDER_OUTPUT_TOO_LARGE", "error": "रेंडर किया MP4 अत्यधिक बड़ा है।"},
+        )
+    return Response(
+        content=data,
+        media_type="video/mp4",
+        headers={
+            "X-Output-Width": str(info["width"]),
+            "X-Output-Height": str(info["height"]),
+            "X-Render-Duration-Sec": str(info["durationSec"]),
+        },
+    )
 
 
 @app.post("/jobs/dispatch")

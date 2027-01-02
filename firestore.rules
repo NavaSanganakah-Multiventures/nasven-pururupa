@@ -179,7 +179,7 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && isValidId(data.projectId)
         && data.kind is string
-        && data.kind in ['export_image', 'export_subtitles', 'export_project', 'ai_assist', 'ai_tts', 'ai_transcribe', 'extract_content']
+        && data.kind in ['export_image', 'export_subtitles', 'export_project', 'ai_assist', 'ai_tts', 'ai_transcribe', 'extract_content', 'render_mp4']
         && isValidString(data.label, 1, 160)
         && data.status is string
         && data.status in ['queued', 'running', 'completed', 'failed', 'cancelled']
@@ -192,6 +192,11 @@ service cloud.firestore {
         && data.attempts >= 0
         && data.attempts <= 5
         && isValidString(data.errorMessage, 0, 500)
+        && isValidString(data.get('outputPath', ''), 0, 512)
+        && isValidString(data.get('heartbeatAt', ''), 0, 64)
+        && data.get('costReservationMs', 0) is int
+        && data.get('costReservationMs', 0) >= 0
+        && data.get('costReservationMs', 0) <= 3600000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -361,11 +366,13 @@ service cloud.firestore {
           && incoming().keys().hasAll([
             'ownerId', 'projectId', 'kind', 'label', 'status', 'progress',
             'idempotencyKey', 'provider', 'attempts', 'errorMessage',
+            'outputPath', 'heartbeatAt', 'costReservationMs',
             'createdAt', 'updatedAt'
           ])
           && incoming().keys().hasOnly([
             'ownerId', 'projectId', 'kind', 'label', 'status', 'progress',
             'idempotencyKey', 'provider', 'attempts', 'errorMessage',
+            'outputPath', 'heartbeatAt', 'costReservationMs',
             'createdAt', 'updatedAt'
           ])
           && isValidProcessingJob(incoming(), userId)
@@ -392,7 +399,7 @@ service cloud.firestore {
               existing().status == 'queued'
               && incoming().status == 'running'
               && incoming().attempts == existing().attempts + 1
-              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'attempts', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'attempts', 'heartbeatAt', 'updatedAt'])
             )
             ||
             // Action: Complete or fail a running job
@@ -400,7 +407,7 @@ service cloud.firestore {
               existing().status == 'running'
               && incoming().status in ['completed', 'failed']
               && (incoming().status != 'completed' || incoming().progress == 100)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'errorMessage', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'errorMessage', 'outputPath', 'heartbeatAt', 'updatedAt'])
             )
             ||
             // Action: Cancel queued or running job
@@ -416,7 +423,7 @@ service cloud.firestore {
               && existing().attempts < 5
               && incoming().status == 'queued'
               && incoming().progress == 0
-              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'errorMessage', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'errorMessage', 'heartbeatAt', 'updatedAt'])
             )
           );
 

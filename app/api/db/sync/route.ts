@@ -201,6 +201,9 @@ export async function GET(request: NextRequest) {
           attempts: typeof d.attempts === 'number' ? d.attempts : 0,
           errorMessage:
             typeof d.errorMessage === 'string' && d.errorMessage ? d.errorMessage : undefined,
+          outputPath: typeof d.outputPath === 'string' ? d.outputPath : '',
+          heartbeatAt: typeof d.heartbeatAt === 'string' && d.heartbeatAt ? d.heartbeatAt : null,
+          costReservationMs: typeof d.costReservationMs === 'number' ? d.costReservationMs : 0,
           createdAt: toIso(d.createdAt),
           updatedAt: toIso(d.updatedAt),
         };

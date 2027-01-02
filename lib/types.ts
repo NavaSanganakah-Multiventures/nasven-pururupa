@@ -85,7 +85,8 @@ export type JobKind =
   | 'ai_assist'
   | 'ai_tts'
   | 'ai_transcribe'
-  | 'extract_content';
+  | 'extract_content'
+  | 'render_mp4';
 
 export interface ProcessingJob {
   id: string;
@@ -98,6 +99,12 @@ export interface ProcessingJob {
   provider: string;
   attempts: number;
   errorMessage?: string;
+  /** Render job: owner-scoped cloud output path (खाली = अभी cloud output नहीं)। */
+  outputPath?: string;
+  /** Render job: अंतिम heartbeat (ISO); जीवित worker की प्रगति का संकेत। */
+  heartbeatAt?: string | null;
+  /** Render job: shadow लागत आरक्षण (ms) — reserve का प्रारंभिक अनुमान। */
+  costReservationMs?: number;
   createdAt: string;
   updatedAt: string;
 }

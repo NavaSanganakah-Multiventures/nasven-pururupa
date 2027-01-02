@@ -309,6 +309,10 @@ export async function loadCloudJobs(uid: string): Promise<ProcessingJob[]> {
           attempts: typeof data.attempts === 'number' ? data.attempts : 0,
           errorMessage:
             typeof data.errorMessage === 'string' && data.errorMessage ? data.errorMessage : undefined,
+          outputPath: typeof data.outputPath === 'string' ? data.outputPath : '',
+          heartbeatAt:
+            typeof data.heartbeatAt === 'string' && data.heartbeatAt ? data.heartbeatAt : null,
+          costReservationMs: typeof data.costReservationMs === 'number' ? data.costReservationMs : 0,
           createdAt: toIsoString(data.createdAt),
           updatedAt: toIsoString(data.updatedAt),
         } satisfies ProcessingJob;

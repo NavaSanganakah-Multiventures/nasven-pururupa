@@ -75,17 +75,31 @@ Mode — `PURURUPA_PAID_ACCESS_MODE`:
 6. Pricing page (`/pricing`) की copy shadow-metering से paid plans
    में बदलें — यह beta launch से पहले आवश्यक है।
 
+## MP4 Render (slice-4 v1 — लागू)
+
+प्रवाह: Studio Export tab → **MP4 रेंडर करें** → `POST /api/render/mp4`
+(auth + paid gate + ज्योतिष approval gate, bounded multipart कुल
+31 MiB, media ≤30 MiB, audio ≤25 MiB, अवधि ≤180 सेकंड) → Firestore
+job record (idempotent, heartbeat, cost reservation) → Python worker
+FFmpeg 1080×1920 (scale/crop, subtitle burn-in, उपलब्ध font होने पर
+title/branding drawtext) → MP4 bytes project media में नया asset।
+Worker endpoint: `POST /render/mp4`; capabilities में `ffmpeg_render`
+`live` (FFmpeg उपलब्ध हो तो)।
+
+अगला चरण: durable queue (Cloud Tasks) + GCS output upload
+(owner-scoped path `users/{uid}/outputs/...` का helper
+`lib/render-jobs.ts` में तैयार है), signed access और lifecycle rules।
+
 ## Usage recording
 
-Assist route पर shadow metering (`assist-fast-v1` rate-card entry)
-completed/failed दोनों परिणामों पर दर्ज होती है। TTS/transcribe पर
-usage recording अभी P0 शेष कार्य है।
+Assist (`assist-fast-v1`) और render (`render-mp4-cpu-v1`) पर shadow
+metering completed/failed दोनों परिणामों पर दर्ज होती है।
+TTS/transcribe पर usage recording अभी P0 शेष कार्य है।
 
 ## आगे के चरण (अभी नहीं)
 
-- Cloud Storage में owner-scoped media, signed access, lifecycle rules
-- Cloud Tasks/Pub/Sub durable render job + FFmpeg 9:16 MP4 (Cloud Run worker)
-- Output preview और संस्थापक अनुमोदन workflow (draft → pending → approved)
+- Cloud Tasks durable queue + Cloud Storage output/signed access/lifecycle
 - Caption/hashtag/manual publish package export
 - `nasven-system` wallet reserve/settle/refund अनुबंध
 - TTS/transcribe/extract पर rate-limit, concurrency और daily cost cap
+- भूमिका-आधारित अनुमोदन (RBAC) — वर्तमान में project-स्वामी स्वयं अनुमोदन देता है

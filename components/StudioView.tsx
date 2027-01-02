@@ -73,6 +73,8 @@ interface StudioViewProps {
   onRegisterObjectUrl: (url: string) => void;
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
   onRecordExportJob: (label: string, kind: 'export_image' | 'export_subtitles' | 'export_project') => void;
+  /** 9:16 MP4 render (server worker) — handler PururupaApp में है (blob सहेजना/asset जोड़ना वहीं)। */
+  onRenderMp4?: (projectId: string, mediaAsset: MediaAsset, audioAsset: MediaAsset | null) => Promise<boolean>;
 }
 
 function downloadBlob(content: string | Blob, fileName: string, mimeType: string) {
@@ -116,12 +118,14 @@ export function StudioView({
   onRegisterObjectUrl,
   onNotify,
   onRecordExportJob,
+  onRenderMp4,
 }: StudioViewProps) {
   const [inspectorTab, setInspectorTab] = useState<'frame' | 'audio' | 'subtitles' | 'jyotish' | 'export'>('frame');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(project.edit.trimStartSec);
   const [newCueText, setNewCueText] = useState('');
   const [uploadError, setUploadError] = useState('');
+  const [renderingMp4, setRenderingMp4] = useState(false);
 
   // ज्योतिष panel स्थानीय ड्राफ़्ट (सहेजने पर project update होगा)
   const [jyotishTemplateDraft, setJyotishTemplateDraft] = useState(project.jyotishTemplateId ?? '');
@@ -627,6 +631,30 @@ export function StudioView({
         ? `"${file.name}" IndexedDB में स्थायी रूप से सहेजा गया।`
         : `"${file.name}" इस सत्र में जोड़ा गया।`
     );
+  };
+
+  const handleRenderClick = async () => {
+    if (!onRenderMp4 || renderingMp4) return;
+    const mediaAsset =
+      project.media.find((m) => m.id === project.activeMediaId && (m.kind === 'image' || m.kind === 'video')) ??
+      project.media.find((m) => m.kind === 'image' || m.kind === 'video');
+    if (!mediaAsset) {
+      onNotify(
+        locale === 'hi'
+          ? 'रेंडर के लिए पहले कोई image/video मीडिया जोड़ें और सक्रिय करें।'
+          : 'Add and activate an image/video media first for rendering.',
+        'error'
+      );
+      return;
+    }
+    const audioAsset =
+      project.media.find((m) => m.id === project.activeAudioId && m.kind === 'audio') ?? null;
+    setRenderingMp4(true);
+    try {
+      await onRenderMp4(project.id, mediaAsset, audioAsset);
+    } finally {
+      setRenderingMp4(false);
+    }
   };
 
   const handleRemoveMedia = async (asset: MediaAsset) => {
@@ -1281,6 +1309,33 @@ export function StudioView({
                     ? 'ज्योतिष प्रोजेक्ट का निर्यात केवल स्वीकृत स्थिति में होगा — ज्योतिष tab में अनुमोदन पूरा करें।'
                     : 'Jyotish project export requires approved status — complete approval in the Jyotish tab.'}
                 </p>
+              )}
+              {onRenderMp4 && (
+                <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 p-3">
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    {locale === 'hi' ? '9:16 MP4 रेंडर' : '9:16 MP4 Render'}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={jyotishExportBlocked || renderingMp4}
+                    onClick={handleRenderClick}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-3.5 py-2.5 text-xs font-medium text-white dark:text-slate-950 hover:bg-[#162c49] dark:hover:bg-sky-400 disabled:opacity-50"
+                  >
+                    <VideoIcon className="h-4 w-4" aria-hidden="true" />
+                    {renderingMp4
+                      ? locale === 'hi'
+                        ? 'रेंडर हो रहा है…'
+                        : 'Rendering…'
+                      : locale === 'hi'
+                        ? 'MP4 रेंडर करें (1080×1920)'
+                        : 'Render MP4 (1080×1920)'}
+                  </button>
+                  <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {locale === 'hi'
+                      ? 'सक्रिय image/video + सक्रिय audio + subtitles से MP4 बनेगा और project media में जुड़ेगा। ज्योतिष प्रोजेक्ट में केवल स्वीकृत स्थिति में।'
+                      : 'MP4 is composed from the active image/video + active audio + subtitles and added to project media. Jyotish projects require approved status.'}
+                  </p>
+                </div>
               )}
               <button type="button" disabled={jyotishExportBlocked} onClick={handleExportPng} className="w-full inline-flex items-center justify-between rounded-lg bg-[#1e3a5f] dark:bg-sky-500 px-3.5 py-2.5 text-xs font-medium text-white dark:text-slate-950 disabled:opacity-50">
                 <span className="inline-flex items-center gap-2">

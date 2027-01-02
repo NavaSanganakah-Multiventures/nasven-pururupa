@@ -117,7 +117,7 @@
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "kind": { "type": "string", "enum": ["export_image", "export_subtitles", "export_project", "ai_assist", "ai_tts", "ai_transcribe", "extract_content"] },
+        "kind": { "type": "string", "enum": ["export_image", "export_subtitles", "export_project", "ai_assist", "ai_tts", "ai_transcribe", "extract_content", "render_mp4"] },
         "label": { "type": "string", "minLength": 1, "maxLength": 160 },
         "status": { "type": "string", "enum": ["queued", "running", "completed", "failed", "cancelled"] },
         "progress": { "type": "integer" },
@@ -125,6 +125,9 @@
         "provider": { "type": "string", "minLength": 1, "maxLength": 64 },
         "attempts": { "type": "integer" },
         "errorMessage": { "type": "string", "maxLength": 500 },
+        "outputPath": { "type": "string", "maxLength": 512 },
+        "heartbeatAt": { "type": "string", "maxLength": 64 },
+        "costReservationMs": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -139,6 +142,9 @@
         "provider",
         "attempts",
         "errorMessage",
+        "outputPath",
+        "heartbeatAt",
+        "costReservationMs",
         "createdAt",
         "updatedAt"
       ]

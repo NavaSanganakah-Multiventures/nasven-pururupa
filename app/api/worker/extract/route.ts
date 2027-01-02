@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthenticatedSessionAsync } from '@/lib/auth-guard';
+import { fetchCloudRunIdToken, getValidatedWorkerBaseUrl } from '@/lib/cloud-run-worker';
 import { isAllowedRequestOrigin } from '@/lib/oauth';
 import { fetchLiveUsdToInrSnapshot } from '@/lib/fx-rate';
 import { requirePaidAccessForSession } from '@/lib/paid-access';
@@ -8,92 +9,8 @@ import { recordShadowUsageSession } from '@/lib/usage-recorder';
 
 const MAX_DIRECT_EXTRACT_BYTES = 30 * 1024 * 1024; // 30 MiB (fits under Cloud Run 32 MiB HTTP/1 limit)
 const MAX_MULTIPART_CONTENT_LENGTH = 31 * 1024 * 1024; // allows multipart framing overhead under 32 MiB
-const IAM_TOKEN_CACHE_TTL_MS = 45 * 60 * 1000; // 45 minutes (Cloud Run ID tokens expire in 60 min)
 const PAYLOAD_TOO_LARGE_ERROR =
   'सीधे HTTP/1 अपलोड की सीमा 30 MiB है (Google Cloud Run की 32 MiB HTTP/1 अनुरोध सीमा के कारण)। 30–50 MB तक की बड़ी फ़ाइलों के लिए Phase 2 में Cloud Storage अपलोड का उपयोग करें।';
-
-let cachedIamToken: { audience: string; token: string; expiresAt: number } | null = null;
-
-function isBlockedWorkerHost(rawHostname: string): boolean {
-  const host = rawHostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-  if (
-    !host ||
-    host === '0.0.0.0' ||
-    host === '::' ||
-    host === '169.254.169.254' ||
-    host.startsWith('169.254.') ||
-    host === '::ffff:169.254.169.254' ||
-    host === '::ffff:a9fe:a9fe' ||
-    host.startsWith('::ffff:169.254.') ||
-    host.startsWith('::ffff:a9fe:') ||
-    host.startsWith('fe80:') ||
-    host === 'metadata.google.internal' ||
-    host.endsWith('.metadata.google.internal') ||
-    host === 'metadata.goog'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function getValidatedWorkerBaseUrl(): string | null {
-  const raw = process.env.PURURUPA_WORKER_URL?.trim();
-  if (!raw) return null;
-  const requireHttps = process.env.PURURUPA_WORKER_USE_IAM_TOKEN === 'true';
-  try {
-    const parsed = new URL(raw);
-    if (requireHttps) {
-      if (parsed.protocol !== 'https:') return null;
-    } else if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return null;
-    }
-    if (parsed.username || parsed.password) return null;
-    if (isBlockedWorkerHost(parsed.hostname)) return null;
-    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
-  } catch {
-    return null;
-  }
-}
-
-async function fetchCloudRunIdToken(audience: string): Promise<string | null> {
-  if (process.env.PURURUPA_WORKER_USE_IAM_TOKEN !== 'true') {
-    return null;
-  }
-  if (
-    cachedIamToken &&
-    cachedIamToken.audience === audience &&
-    cachedIamToken.expiresAt > Date.now()
-  ) {
-    return cachedIamToken.token;
-  }
-  try {
-    const metadataUrl = `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=${encodeURIComponent(audience)}`;
-    const resp = await fetch(metadataUrl, {
-      method: 'GET',
-      headers: { 'Metadata-Flavor': 'Google' },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(3_000),
-    });
-    if (!resp.ok) {
-      console.error(`Worker IAM ID token fetch failed with HTTP ${resp.status}`);
-      return null;
-    }
-    const token = (await resp.text()).trim();
-    if (!token) return null;
-    cachedIamToken = {
-      audience,
-      token,
-      expiresAt: Date.now() + IAM_TOKEN_CACHE_TTL_MS,
-    };
-    return token;
-  } catch (err) {
-    console.error(
-      'Worker IAM ID token fetch error:',
-      redactSecrets(err instanceof Error ? err.message : String(err))
-    );
-    return null;
-  }
-}
 
 export async function POST(req: NextRequest) {
   if (!isAllowedRequestOrigin(req.headers.get('origin') ?? undefined)) {
