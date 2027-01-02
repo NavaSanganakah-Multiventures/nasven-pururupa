@@ -15,3 +15,7 @@ functions/node_modules/
 
 # Generated TypeScript incremental build metadata
 *.tsbuildinfo
+
+# Python worker bytecode
+__pycache__/
+*.py[cod]
