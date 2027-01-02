@@ -5,6 +5,7 @@ import {
   buildRenderOutputPath,
   canRenderJyotishProject,
   deriveRenderJobId,
+  isStaleRenderJob,
   parseRenderSubtitles,
   renderMediaKindFromMimeOrName,
 } from './render-jobs';
@@ -63,6 +64,18 @@ test('render approval gate: jyotish projects require approved, generic projects 
   assert.equal(canRenderJyotishProject({ jyotishTemplateId: 'dainik-panchang', approvalStatus: 'draft' }).ok, false);
   assert.equal(canRenderJyotishProject({ jyotishTemplateId: 'dainik-panchang', approvalStatus: 'pending_approval' }).ok, false);
   assert.equal(canRenderJyotishProject({ jyotishTemplateId: 'dainik-panchang' }).ok, false);
+});
+
+test('render stale recovery: old queued/running jobs are stale, fresh and terminal jobs are not', () => {
+  const now = Date.parse('2027-01-02T12:00:00.000Z');
+  const old = new Date(now - 11 * 60 * 1000).toISOString();
+  const fresh = new Date(now - 60 * 1000).toISOString();
+  assert.equal(isStaleRenderJob({ status: 'running', heartbeatAt: old, nowMs: now }), true);
+  assert.equal(isStaleRenderJob({ status: 'queued', updatedAtMs: now - 11 * 60 * 1000, nowMs: now }), true);
+  assert.equal(isStaleRenderJob({ status: 'running', heartbeatAt: fresh, nowMs: now }), false);
+  assert.equal(isStaleRenderJob({ status: 'running', heartbeatAt: old, updatedAtMs: now - 1000, nowMs: now }), false);
+  assert.equal(isStaleRenderJob({ status: 'completed', heartbeatAt: old, nowMs: now }), false);
+  assert.equal(isStaleRenderJob({ status: 'failed', heartbeatAt: old, nowMs: now }), false);
 });
 
 test('render media kind: from mime first, extension fallback', () => {

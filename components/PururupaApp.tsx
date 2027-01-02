@@ -836,6 +836,15 @@ function PururupaAppInner() {
         return false;
       }
       const audioBlob = audioAsset ? await loadBlob(audioAsset) : null;
+      if (audioAsset && !audioBlob) {
+        notify(
+          locale === 'hi'
+            ? 'सक्रिय ऑडियो इस डिवाइस पर उपलब्ध नहीं है — उसे पुनः जोड़ें या सहेजें।'
+            : 'Active audio is not available on this device — add or save it again.',
+          'error'
+        );
+        return false;
+      }
 
       const idemKey = generateIdempotencyKey(
         'render_mp4',

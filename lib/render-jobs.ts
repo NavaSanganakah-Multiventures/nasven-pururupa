@@ -102,6 +102,33 @@ export function parseRenderSubtitles(raw: string | null | undefined): SubtitleCu
   return cues;
 }
 
+/** queued/running job को कितने समय तक heartbeat-रहित रहने पर stale मानें। */
+export const RENDER_STALE_HEARTBEAT_MS = 10 * 60 * 1000;
+export const RENDER_MAX_ATTEMPTS = 5;
+
+/**
+ * Stale recovery निर्णय: queued/running job जिसकी अंतिम गतिविधि
+ * (heartbeat या updatedAt) threshold से पुरानी है, उसे retry किया जा सकता है —
+ * वरना deterministic idempotency key हमेशा के लिए block हो जाएगी
+ * (process बीच में मरने की स्थिति)।
+ */
+export function isStaleRenderJob(args: {
+  status: unknown;
+  heartbeatAt?: unknown;
+  updatedAtMs?: number;
+  nowMs: number;
+}): boolean {
+  if (args.status !== 'queued' && args.status !== 'running') return false;
+  const heartbeatMs =
+    typeof args.heartbeatAt === 'string' ? Date.parse(args.heartbeatAt) : Number.NaN;
+  const updatedMs = typeof args.updatedAtMs === 'number' ? args.updatedAtMs : Number.NaN;
+  const lastMs = Math.max(
+    Number.isFinite(heartbeatMs) ? heartbeatMs : 0,
+    Number.isFinite(updatedMs) ? updatedMs : 0
+  );
+  return args.nowMs - lastMs > RENDER_STALE_HEARTBEAT_MS;
+}
+
 export type RenderGateDecision =
   | { ok: true }
   | { ok: false; code: 'JYOTISH_APPROVAL_REQUIRED' };

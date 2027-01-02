@@ -217,16 +217,30 @@ def compose_render_mp4(
 
     info = probe_video(media_path)
 
-    # Duration policy (cost guard): audio > video > cue end / default 5s.
-    target_duration: float | None = None
-    if audio_path is not None:
-        target_duration = probe_duration(audio_path)
-    if target_duration is None and media_kind == "video":
-        raw_duration = info.get("durationSec")
-        target_duration = float(raw_duration) if isinstance(raw_duration, (int, float)) else None
-    if target_duration is None:
+    # Duration policy (cost guard): effective output length is the shortest
+    # authoritative duration (audio/video probe), else cue end / default 5s.
+    # FFmpeg runs with -shortest when audio is present, so reported duration
+    # must reflect the effective (cut) length, not the longest input.
+    audio_duration = probe_duration(audio_path) if audio_path is not None else None
+    raw_video_duration = info.get("durationSec")
+    video_duration = (
+        float(raw_video_duration)
+        if media_kind == "video" and isinstance(raw_video_duration, (int, float))
+        else None
+    )
+    if audio_duration is not None and video_duration is not None:
+        target_duration = min(audio_duration, video_duration)
+        apply_t = False  # -shortest handles trimming
+    elif audio_duration is not None:
+        target_duration = audio_duration
+        apply_t = False  # image loop + -shortest follows audio
+    elif video_duration is not None:
+        target_duration = video_duration
+        apply_t = True  # explicit trim guard for video-only renders
+    else:
         cue_end = max((float(cue["endSec"]) for cue in cues), default=0.0)
         target_duration = cue_end if cue_end > 0 else 5.0
+        apply_t = media_kind == "image"
     if target_duration > MAX_RENDER_DURATION_SEC:
         raise RenderError(
             "रेंडर अवधि अधिकतम 180 सेकंड तक सीमित है।",
@@ -282,7 +296,7 @@ def compose_render_mp4(
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "medium",
         "-crf", "20", "-r", "30", "-movflags", "+faststart",
     ]
-    if media_kind == "image" and audio_path is None:
+    if apply_t:
         cmd += ["-t", f"{target_duration:.3f}"]
     cmd.append(str(output_path))
 
@@ -294,8 +308,8 @@ def compose_render_mp4(
     except subprocess.TimeoutExpired as exc:
         raise RenderError("रेंडर समय-सीमा पार हो गई।", 504, "RENDER_TIMEOUT") from exc
     if proc.returncode != 0:
-        tail = (proc.stderr or "").strip().splitlines()[-3:]
-        print("FFmpeg render failed:", " | ".join(tail))
+        # Never log raw FFmpeg stderr — it can contain internal temp paths.
+        print(f"FFmpeg render failed (returncode={proc.returncode})")
         raise RenderError("MP4 रेंडर विफल रहा।", 422, "RENDER_FAILED")
     if not output_path.is_file() or output_path.stat().st_size <= 0:
         raise RenderError("MP4 रेंडर विफल रहा।", 422, "RENDER_FAILED")

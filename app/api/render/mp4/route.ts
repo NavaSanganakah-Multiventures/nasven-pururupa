@@ -15,9 +15,11 @@ import {
   RENDER_MAX_AUDIO_BYTES,
   RENDER_MAX_CONTENT_LENGTH,
   RENDER_MAX_MEDIA_BYTES,
+  RENDER_MAX_ATTEMPTS,
   RENDER_METERING_MODEL_ID,
   canRenderJyotishProject,
   deriveRenderJobId,
+  isStaleRenderJob,
   parseRenderSubtitles,
   renderMediaKindFromMimeOrName,
 } from '@/lib/render-jobs';
@@ -240,8 +242,36 @@ export async function POST(req: NextRequest) {
     jobStarted = true;
   } catch (createErr) {
     const existing = await jobRef.get().catch(() => null);
-    const existingStatus = existing?.exists ? existing.data()?.status : undefined;
-    if (existing?.exists && existingStatus === 'failed') {
+    const existingData = existing?.exists ? existing.data() : undefined;
+    const existingStatus = existingData?.status;
+    const attemptsNow = typeof existingData?.attempts === 'number' ? existingData.attempts : 0;
+    const updatedRaw = existingData?.updatedAt as
+      | { toDate?: () => Date }
+      | string
+      | undefined;
+    const updatedAtMs =
+      updatedRaw && typeof updatedRaw !== 'string' && typeof updatedRaw.toDate === 'function'
+        ? updatedRaw.toDate().getTime()
+        : typeof updatedRaw === 'string'
+          ? Date.parse(updatedRaw)
+          : Number.NaN;
+    const recoverable =
+      existingStatus === 'failed' ||
+      isStaleRenderJob({
+        status: existingStatus,
+        heartbeatAt: existingData?.heartbeatAt,
+        updatedAtMs,
+        nowMs: Date.now(),
+      });
+    if (existing?.exists && recoverable) {
+      if (attemptsNow >= RENDER_MAX_ATTEMPTS) {
+        return renderError(
+          'RENDER_RETRY_EXHAUSTED',
+          'इस रेंडर अनुरोध के प्रयास पूरे हो चुके हैं; नया अनुरोध भेजें।',
+          409,
+          { jobId }
+        );
+      }
       await jobRef.update({
         status: 'running',
         progress: 10,
