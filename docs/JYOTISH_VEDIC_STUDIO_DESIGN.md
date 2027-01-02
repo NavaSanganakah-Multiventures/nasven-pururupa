@@ -2,7 +2,8 @@
 
 > स्थिति: संस्थापक दिशा के अनुसार design; slice-1 (templates + paid assist,
 > PR #32), slice-2 (Chat ज्योतिष skills + Dashboard hub, PR #33) और
-> slice-3 (project templateId persistence + Approval Queue v1) लागू।
+> slice-3 (project templateId persistence + Approval Queue v1) और
+> slice-4 v1 (FFmpeg MP4 render + job records) लागू।
 > संबंधित: `docs/JYOTISH_CONTENT_ENGINE.md` (templates, paid gate, ops checklist),
 > GitHub Issue #31।
 
@@ -133,9 +134,11 @@ MP4 preview render के बाद जुड़ेगा।
   `database/firestore.structure.json`, repository और sync route —
   सभी एक साथ sync; अमान्य template id खाली हो जाता है, template हो
   तो स्थिति डिफ़ॉल्ट `draft`, `approvedAt` केवल स्वीकृत स्थिति में।
-- Approval record: project/template, source, status, reviewer, निर्णय-टिप्पणी, समय।
-- Render job: owner, kind, input/output path, idempotency key, attempt,
-  heartbeat, cost reservation, error code (Issue #31 P1)।
+- Approval record: project/template, source, status, reviewer, निर्णय-टिप्पणी, समय —
+  v1 में यही project-क्षेत्रों में है; अलग audit entity RBAC के साथ आएगी।
+- 🟡 Render job (v1 लागू): owner, kind `render_mp4`, idempotency key,
+  attempt, heartbeat, cost reservation, shadow usage metering; output
+  path helper तैयार है — Cloud Tasks durable queue + GCS upload शेष।
 
 ## 7. Paid-only Integration
 
@@ -150,7 +153,7 @@ MP4 preview render के बाद जुड़ेगा।
 1. ✅ Templates + स्रोत/दावा-सीमा + paid assist + gate (PR #32)
 2. ✅ यह design + Chat ज्योतिष skills + Dashboard hub
 3. ✅ Project templateId persistence + Approval Queue v1 (draft→pending→approved/rejected)
-4. ⏳ Cloud Storage media + durable MP4 render (Cloud Tasks + FFmpeg)
+4. 🟡 MP4 render v1 लागू (FFmpeg sync worker + job records); durable queue (Cloud Tasks) + Cloud Storage output शेष
 5. ⏳ Caption/hashtag export package + nasven-system brief/wallet अनुबंध
 6. ⏳ Paid beta launch: pricing page, beta allowlist ops, live सत्यापन
 

@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { getMediaBlob } from '@/lib/adapters/indexeddb-store';
 import { createRepository } from '@/lib/adapters/storage-adapter';
 import {
   createDefaultPreferences,
@@ -789,6 +790,158 @@ function PururupaAppInner() {
     [activeProject?.id, isDbSyncReady, locale, postDbSync]
   );
 
+  /**
+   * 9:16 MP4 render (slice-4 v1): server job रिकॉर्ड + Python FFmpeg worker।
+   * सफलता पर MP4 blob स्थानीय रूप से सहेजकर project media में (सक्रिय) जुड़ता है;
+   * server job cloud sync से Jobs सूची में आएगा। Durable queue/GCS अगले चरण में।
+   */
+  const handleRenderMp4 = useCallback(
+    async (projectId: string, mediaAsset: MediaAsset, audioAsset: MediaAsset | null): Promise<boolean> => {
+      const proj = projectsRef.current.find((p) => p.id === projectId);
+      if (!proj) return false;
+      if (proj.jyotishTemplateId && proj.approvalStatus !== 'approved') {
+        notify(
+          locale === 'hi'
+            ? 'ज्योतिष प्रोजेक्ट का रेंडर केवल स्वीकृत स्थिति में होगा।'
+            : 'Jyotish projects can be rendered only in approved status.',
+          'error'
+        );
+        return false;
+      }
+
+      const loadBlob = async (asset: MediaAsset): Promise<Blob | null> => {
+        if (asset.localBlobKey) {
+          const local = await getMediaBlob(asset.localBlobKey).catch(() => null);
+          if (local) return local;
+        }
+        if (/^https:\/\//i.test(asset.url)) {
+          try {
+            const resp = await fetch(asset.url);
+            if (resp.ok) return await resp.blob();
+          } catch {
+            return null;
+          }
+        }
+        return null;
+      };
+
+      const mediaBlob = await loadBlob(mediaAsset);
+      if (!mediaBlob) {
+        notify(
+          locale === 'hi'
+            ? 'मीडिया इस डिवाइस पर उपलब्ध नहीं है — उसे पुनः जोड़ें या सहेजें।'
+            : 'Media is not available on this device — add or save it again.',
+          'error'
+        );
+        return false;
+      }
+      const audioBlob = audioAsset ? await loadBlob(audioAsset) : null;
+      if (audioAsset && !audioBlob) {
+        notify(
+          locale === 'hi'
+            ? 'सक्रिय ऑडियो इस डिवाइस पर उपलब्ध नहीं है — उसे पुनः जोड़ें या सहेजें।'
+            : 'Active audio is not available on this device — add or save it again.',
+          'error'
+        );
+        return false;
+      }
+
+      const idemKey = generateIdempotencyKey(
+        'render_mp4',
+        proj.id,
+        `${proj.revision ?? 1}:${mediaAsset.id}:${audioAsset?.id ?? 'noaudio'}`
+      );
+      const form = new FormData();
+      form.append(
+        'media',
+        new File([mediaBlob], mediaAsset.name || 'media', { type: mediaBlob.type || mediaAsset.mimeType }),
+        mediaAsset.name || 'media'
+      );
+      if (audioBlob && audioAsset) {
+        form.append(
+          'audio',
+          new File([audioBlob], audioAsset.name || 'audio', {
+            type: audioBlob.type || audioAsset.mimeType || 'audio/wav',
+          }),
+          audioAsset.name || 'audio'
+        );
+      }
+      form.append('projectId', proj.id);
+      form.append('idempotencyKey', idemKey);
+      form.append('title', proj.title);
+      form.append('brandingText', 'NASVEN Pururupa');
+      form.append('subtitlesJson', JSON.stringify(proj.subtitles ?? []));
+
+      notify(locale === 'hi' ? 'MP4 रेंडर शुरू हो रहा है…' : 'Starting MP4 render…');
+      try {
+        const res = await fetch('/api/render/mp4', {
+          method: 'POST',
+          body: form,
+          credentials: 'include',
+        });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(
+            typeof data.error === 'string' && data.error
+              ? data.error
+              : locale === 'hi'
+                ? 'रेंडर अनुरोध विफल रहा।'
+                : 'Render request failed.'
+          );
+        }
+        const blob = await res.blob();
+        if (!blob.size) {
+          throw new Error(locale === 'hi' ? 'रेंडर आउटपुट खाली है।' : 'Render output is empty.');
+        }
+
+        const assetId = `render_${Date.now()}`;
+        const url = URL.createObjectURL(blob);
+        createdUrlsRef.current.push(url);
+        const localBlobKey =
+          (await repo.persistMediaBlob(
+            nasvenSub ? `${toSafeBlobNamespace(nasvenSub)}_${assetId}` : assetId,
+            blob
+          )) ?? undefined;
+        const asset: MediaAsset = {
+          id: assetId,
+          name: `${proj.title.slice(0, 60)}-render.mp4`,
+          kind: 'video',
+          mimeType: 'video/mp4',
+          sizeBytes: blob.size,
+          url,
+          localBlobKey,
+          durationSec: mediaAsset.durationSec,
+          source: 'ai_generated',
+          createdAt: new Date().toISOString(),
+        };
+        const latest = projectsRef.current.find((p) => p.id === projectId) ?? proj;
+        handleUpdateProject({
+          ...latest,
+          media: [asset, ...latest.media],
+          activeMediaId: asset.id,
+          updatedAt: new Date().toISOString(),
+        });
+        notify(
+          locale === 'hi'
+            ? 'MP4 रेंडर तैयार है — project media में जुड़ गया।'
+            : 'MP4 render ready — added to project media.'
+        );
+        return true;
+      } catch (err) {
+        notify(
+          err instanceof Error
+            ? err.message
+            : locale === 'hi'
+              ? 'रेंडर अनुरोध विफल रहा।'
+              : 'Render request failed.',
+          'error'
+        );
+        return false;
+      }
+    },
+    [handleUpdateProject, locale, nasvenSub, notify, repo]
+  );
+
   const handleRunTrackedJob = useCallback(
     async <T,>(params: {
       projectId: string;
@@ -1395,6 +1548,7 @@ function PururupaAppInner() {
                   onRegisterObjectUrl={(u) => createdUrlsRef.current.push(u)}
                   onNotify={notify}
                   onRecordExportJob={handleRecordExportJob}
+                  onRenderMp4={handleRenderMp4}
                 />
               )}
 

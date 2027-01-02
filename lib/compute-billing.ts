@@ -83,6 +83,19 @@ export const AI_MODEL_RATE_CARD: readonly AiModelRateCardEntry[] = [
     maxConcurrencyPerUser: 2,
   },
   {
+    modelId: 'render-mp4-cpu-v1',
+    displayNameHi: 'MP4 रेंडर 9:16 (CPU वर्कर)',
+    displayNameEn: 'MP4 Render 9:16 (CPU Worker)',
+    upstreamType: 'cloud_run_cpu',
+    hourlyRateUsd: 0,
+    referenceHourlyRateInr: 0,
+    minBillableMs: DEFAULT_MIN_BILLABLE_MS,
+    maxJobMs: 600_000, // 10 minutes
+    enabled: true,
+    requiresConsent: false,
+    maxConcurrencyPerUser: 1,
+  },
+  {
     modelId: 'assist-fast-v1',
     displayNameHi: 'स्क्रिप्ट व सबटाइटल सहायक (Fast API)',
     displayNameEn: 'Script & Subtitle Assistant (Fast API)',

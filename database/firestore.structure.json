@@ -122,7 +122,8 @@
         "ai_assist",
         "ai_tts",
         "ai_transcribe",
-        "extract_content"
+        "extract_content",
+        "render_mp4"
       ],
       "requiredFields": [
         "ownerId",
@@ -135,6 +136,9 @@
         "provider",
         "attempts",
         "errorMessage",
+        "outputPath",
+        "heartbeatAt",
+        "costReservationMs",
         "createdAt",
         "updatedAt"
       ]

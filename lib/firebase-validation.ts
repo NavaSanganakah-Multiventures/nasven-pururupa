@@ -59,6 +59,7 @@ export const ALLOWED_JOB_KINDS = [
   'ai_tts',
   'ai_transcribe',
   'extract_content',
+  'render_mp4',
 ] as const;
 export const ALLOWED_JOB_STATUSES = ['queued', 'running', 'completed', 'failed', 'cancelled'] as const;
 
@@ -407,12 +408,24 @@ export interface SanitizedJobData {
   provider: string;
   attempts: number;
   errorMessage: string;
+  outputPath: string;
+  heartbeatAt: string;
+  costReservationMs: number;
 }
 
 export function sanitizeJobPayload(uid: string, job: ProcessingJob): SanitizedJobData {
   const rawIdem = clampString(job.idempotencyKey, BP_LIMITS.JOB_IDEM_MAX);
   const idempotencyKey =
     rawIdem.length >= BP_LIMITS.JOB_IDEM_MIN ? rawIdem : `idem_job_${Date.now()}`;
+
+  const rawOutputPath = typeof job.outputPath === 'string' ? job.outputPath.trim() : '';
+  const outputPath =
+    rawOutputPath.length <= BP_LIMITS.STORAGE_PATH_MAX &&
+    rawOutputPath.startsWith(`users/${uid}/`) &&
+    !rawOutputPath.includes('..') &&
+    !rawOutputPath.includes('\\')
+      ? rawOutputPath
+      : '';
 
   return {
     ownerId: uid,
@@ -425,5 +438,11 @@ export function sanitizeJobPayload(uid: string, job: ProcessingJob): SanitizedJo
     provider: clampString(job.provider, BP_LIMITS.JOB_PROVIDER_MAX) || 'browser',
     attempts: Math.round(clampNumber(job.attempts, 0, BP_LIMITS.JOB_MAX_ATTEMPTS, 0)),
     errorMessage: clampString(job.errorMessage, BP_LIMITS.JOB_ERROR_MAX),
+    outputPath,
+    heartbeatAt: clampString(
+      typeof job.heartbeatAt === 'string' ? job.heartbeatAt : undefined,
+      64
+    ),
+    costReservationMs: Math.round(clampNumber(job.costReservationMs ?? 0, 0, 3_600_000, 0)),
   };
 }
